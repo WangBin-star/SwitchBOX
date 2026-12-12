@@ -112,6 +112,8 @@ This section describes the main controls available in the current version, with 
   `X`: delete the focused item with confirmation.
 - `Y` 直接返回主页。  
   `Y`: return directly to Home.
+- 从长时间休眠恢复后，如果 SMB 播放连接超时，返回主页并重新打开 SMB 卡片会清理旧播放连接，让下次播放重新连接。<br>
+  After a long sleep, if SMB playback times out, return Home and reopen the SMB card to clear the old playback connection and reconnect on the next playback.
 
 ### WebDAV 浏览页 / WebDAV Browser
 
