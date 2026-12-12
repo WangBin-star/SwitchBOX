@@ -1101,8 +1101,7 @@ void PlayerActivity::present_startup_dialog_if_needed() {
     this->startup_loading_started_at = std::chrono::steady_clock::time_point::min();
     this->controls_visible = false;
     this->overlay_visible = false;
-    this->volume_osd_visible = false;
-    this->volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+    clear_adjustment_osds();
     sync_overlay_to_surface();
 
     if (this->startup_dialog_stops_playback_before_open) {
@@ -1722,6 +1721,9 @@ void PlayerActivity::sync_overlay_to_surface() {
     model.touch_player_gestures = general.touch_player_gestures;
     model.volume_osd_visible = this->volume_osd_visible && !this->controls_visible && !this->overlay_visible;
     model.volume_osd_value = std::clamp(this->session_volume, 0, 100);
+    model.brightness_osd_visible =
+        this->brightness_osd_visible && !this->controls_visible && !this->overlay_visible;
+    model.brightness_osd_value = std::clamp(this->session_brightness, -50, 50);
     model.entries.reserve(this->overlay_entries.size());
     for (const auto& entry : this->overlay_entries) {
         model.entries.push_back({
@@ -1857,8 +1859,7 @@ void PlayerActivity::overlay_go_parent() {
 void PlayerActivity::toggle_overlay() {
     this->overlay_visible = !this->overlay_visible;
     if (this->overlay_visible) {
-        this->volume_osd_visible = false;
-        this->volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+        clear_adjustment_osds();
         this->iptv_overlay_group_picker = false;
         if (this->has_smb_source) {
             this->overlay_relative_path = switchbox::core::smb_parent_relative_path(this->current_relative_path);
@@ -1880,8 +1881,7 @@ void PlayerActivity::toggle_controls_panel() {
     this->last_controls_nav_direction = 0;
     this->last_controls_nav_time = std::chrono::steady_clock::time_point::min();
     if (this->controls_visible) {
-        this->volume_osd_visible = false;
-        this->volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+        clear_adjustment_osds();
     }
     if (this->controls_visible && this->overlay_visible) {
         this->overlay_visible = false;
@@ -1900,8 +1900,7 @@ void PlayerActivity::ensure_controls_panel_visible_for_touch() {
     this->last_controls_nav_time = std::chrono::steady_clock::time_point::min();
     this->last_controls_horizontal_repeat_direction = 0;
     this->last_controls_horizontal_repeat_time = std::chrono::steady_clock::time_point::min();
-    this->volume_osd_visible = false;
-    this->volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+    clear_adjustment_osds();
 
     if (this->overlay_visible) {
         this->overlay_visible = false;
@@ -1986,7 +1985,7 @@ void PlayerActivity::tick_runtime_controls() {
     apply_controls_hold_action_if_needed();
     apply_hold_speed_if_needed();
     apply_continuous_seek_if_needed();
-    update_volume_osd_timeout();
+    update_adjustment_osd_timeout();
     present_runtime_error_if_needed();
 }
 
@@ -2596,23 +2595,41 @@ void PlayerActivity::apply_hold_speed_if_needed() {
     }
 }
 
-void PlayerActivity::update_volume_osd_timeout() {
-    if (!this->volume_osd_visible) {
+void PlayerActivity::clear_adjustment_osds() {
+    this->volume_osd_visible = false;
+    this->volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+    this->brightness_osd_visible = false;
+    this->brightness_osd_hide_time = std::chrono::steady_clock::time_point::min();
+}
+
+void PlayerActivity::update_adjustment_osd_timeout() {
+    if (!this->volume_osd_visible && !this->brightness_osd_visible) {
         return;
     }
 
     if (this->controls_visible || this->overlay_visible) {
-        this->volume_osd_visible = false;
-        this->volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+        clear_adjustment_osds();
         sync_overlay_to_surface();
         return;
     }
 
     const auto now = std::chrono::steady_clock::now();
-    if (this->volume_osd_hide_time != std::chrono::steady_clock::time_point::min() &&
+    bool visibility_changed = false;
+    if (this->volume_osd_visible &&
+        this->volume_osd_hide_time != std::chrono::steady_clock::time_point::min() &&
         now >= this->volume_osd_hide_time) {
         this->volume_osd_visible = false;
         this->volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+        visibility_changed = true;
+    }
+    if (this->brightness_osd_visible &&
+        this->brightness_osd_hide_time != std::chrono::steady_clock::time_point::min() &&
+        now >= this->brightness_osd_hide_time) {
+        this->brightness_osd_visible = false;
+        this->brightness_osd_hide_time = std::chrono::steady_clock::time_point::min();
+        visibility_changed = true;
+    }
+    if (visibility_changed) {
         sync_overlay_to_surface();
     }
 }
@@ -2642,8 +2659,7 @@ void PlayerActivity::present_runtime_error_if_needed() {
     this->startup_loading_started_at = std::chrono::steady_clock::time_point::min();
     this->controls_visible = false;
     this->overlay_visible = false;
-    this->volume_osd_visible = false;
-    this->volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+    clear_adjustment_osds();
     sync_overlay_to_surface();
     stop_playback_session_before_leave();
 
@@ -2679,8 +2695,7 @@ void PlayerActivity::stop_playback_session_before_leave(bool persist_resume) {
     this->startup_loading_started_at = std::chrono::steady_clock::time_point::min();
     this->controls_visible = false;
     this->overlay_visible = false;
-    this->volume_osd_visible = false;
-    this->volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+    clear_adjustment_osds();
     sync_overlay_to_surface();
 #if defined(__SWITCH__)
     if (this->media_playback_state_enabled) {
@@ -2766,6 +2781,18 @@ void PlayerActivity::adjust_brightness(int delta) {
     if (switchbox::core::switch_mpv_set_brightness(next_brightness)) {
         this->session_brightness = next_brightness;
         this->player_brightness_dirty = true;
+
+        if (!this->controls_visible && !this->overlay_visible) {
+            const int duration_ms = std::max(
+                0,
+                switchbox::core::AppConfigStore::current().general.player_volume_osd_duration_ms);
+            this->brightness_osd_visible = duration_ms > 0;
+            this->brightness_osd_hide_time =
+                duration_ms > 0 ? (std::chrono::steady_clock::now() + std::chrono::milliseconds(duration_ms))
+                                : std::chrono::steady_clock::time_point::min();
+        }
+
+        sync_overlay_to_surface();
     }
 }
 

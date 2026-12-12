@@ -38,6 +38,8 @@ struct PlayerOverlayViewModel {
     bool touch_player_gestures = false;
     bool volume_osd_visible = false;
     int volume_osd_value = 80;
+    bool brightness_osd_visible = false;
+    int brightness_osd_value = 0;
 };
 
 class PlayerVideoSurface : public brls::Box {

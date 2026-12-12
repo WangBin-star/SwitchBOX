@@ -974,6 +974,55 @@ void PlayerVideoSurface::draw(
         nvgText(vg, panel_x + panel_width * 0.5f, panel_y + panel_height - 30.0f, value_text.c_str(), nullptr);
     }
 
+    if (this->overlay_model.brightness_osd_visible) {
+        const int brightness = std::clamp(this->overlay_model.brightness_osd_value, -50, 50);
+        const float panel_width = 94.0f;
+        const float panel_height = 246.0f;
+        const float panel_x = x + 24.0f;
+        const float panel_y = y + (height - panel_height) * 0.5f;
+
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, panel_x, panel_y, panel_width, panel_height, 14.0f);
+        nvgFillColor(vg, nvgRGBA(0, 0, 0, 160));
+        nvgFill(vg);
+
+        const float bar_width = 16.0f;
+        const float bar_height = 150.0f;
+        const float bar_x = panel_x + (panel_width - bar_width) * 0.5f;
+        const float bar_y = panel_y + 42.0f;
+        const float zero_y = bar_y + bar_height * 0.5f;
+        const float brightness_ratio = static_cast<float>(brightness) / 50.0f;
+        const float fill_height = std::abs(brightness_ratio) * bar_height * 0.5f;
+
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, bar_x, bar_y, bar_width, bar_height, 7.0f);
+        nvgFillColor(vg, nvgRGBA(255, 255, 255, 50));
+        nvgFill(vg);
+
+        if (fill_height > 0.0f) {
+            const float fill_y = brightness >= 0 ? zero_y - fill_height : zero_y;
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, bar_x, fill_y, bar_width, fill_height, 7.0f);
+            nvgFillColor(vg, nvgRGBA(255, 200, 80, 225));
+            nvgFill(vg);
+        }
+
+        nvgBeginPath(vg);
+        nvgMoveTo(vg, bar_x - 5.0f, zero_y);
+        nvgLineTo(vg, bar_x + bar_width + 5.0f, zero_y);
+        nvgStrokeColor(vg, nvgRGBA(255, 255, 255, 185));
+        nvgStrokeWidth(vg, 2.0f);
+        nvgStroke(vg);
+
+        const std::string value_text = brightness > 0
+            ? "+" + std::to_string(brightness)
+            : std::to_string(brightness);
+        nvgFontSize(vg, 24.0f);
+        nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgFillColor(vg, nvgRGBA(255, 255, 255, 220));
+        nvgText(vg, panel_x + panel_width * 0.5f, panel_y + panel_height - 30.0f, value_text.c_str(), nullptr);
+    }
+
     if (this->overlay_model.loading_overlay_visible && !this->overlay_model.loading_overlay_message.empty()) {
         nvgFontFaceId(vg, brls::Application::getDefaultFont());
 

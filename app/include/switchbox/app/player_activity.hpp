@@ -78,7 +78,8 @@ private:
     void maybe_apply_resume_restore();
     void flush_playback_resume_state(bool force);
     void update_auto_sleep_state();
-    void update_volume_osd_timeout();
+    void update_adjustment_osd_timeout();
+    void clear_adjustment_osds();
     void present_runtime_error_if_needed();
     void stop_playback_session_before_leave(bool persist_resume = true);
     void adjust_volume(int delta);
@@ -180,6 +181,9 @@ private:
     std::chrono::steady_clock::time_point y_button_pressed_at = std::chrono::steady_clock::time_point::min();
     bool volume_osd_visible = false;
     std::chrono::steady_clock::time_point volume_osd_hide_time = std::chrono::steady_clock::time_point::min();
+    bool brightness_osd_visible = false;
+    std::chrono::steady_clock::time_point brightness_osd_hide_time =
+        std::chrono::steady_clock::time_point::min();
     bool playback_error_dialog_open = false;
     bool startup_dialog_pending = false;
     bool startup_dialog_returns_to_previous = false;

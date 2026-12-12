@@ -12,6 +12,8 @@
   Basic settings now include a 30-second default initial-load wait for SMB / WebDAV files, helping slower networks and higher-resolution videos.
 - 播放器增加全局亮度调节：左摇杆上下或屏幕左半边上下滑动调整亮度，右摇杆上下或屏幕右半边上下滑动调整音量；亮度范围为 `-50` 到 `+50`，默认 `0`。<br>
   Added global player brightness control: use Left Stick up/down or vertical swipes on the left half for brightness, and Right Stick up/down or swipes on the right half for volume. Brightness ranges from `-50` to `+50`, with `0` as the default.
+- 调节亮度时会在画面左侧显示对应悬浮条，音量悬浮条显示在右侧。<br>
+  Brightness adjustments show an indicator on the left side of the video; the volume indicator remains on the right.
 - 修复长时间休眠后 SMB 播放连接失效的问题；重新播放前会先确认旧播放器会话已停止，再重建 SMB 挂载。<br>
   Fixed stale SMB playback connections after long sleep; before reopening playback, SwitchBOX waits for the previous player session to stop, then remounts SMB.
 - 修复 SMB 文件句柄使用未构造的 C++ 字符串导致打开视频时闪退的问题。<br>
@@ -168,7 +170,7 @@ This section describes the main controls available in the current version, with 
 - `上 / 下`：调整音量。  
   `Up / Down`: adjust volume.
 - 左摇杆上下：调整视频亮度，范围为 `-50` 到 `+50`，`0` 为原始亮度；右摇杆上下：调整音量。打开浮窗或底部控制栏后，摇杆上下继续保留原有菜单导航。<br>
-  Left stick up/down adjusts video brightness from `-50` to `+50`, with `0` as the original value. Right stick up/down adjusts volume. When an overlay or the bottom controls are open, stick navigation keeps its existing behavior.
+  Left stick up/down adjusts video brightness from `-50` to `+50`, with `0` as the original value. Right stick up/down adjusts volume. Their adjustment indicators appear on the left and right sides respectively. When an overlay or the bottom controls are open, stick navigation keeps its existing behavior.
 
 跳转与倍速 / Seeking and speed:
 
@@ -209,7 +211,7 @@ This section describes the main controls available in the current version, with 
 - 横向滑动：按比例快进 / 快退，并自动打开底部进度面板。  
   Horizontal swipe: proportional seek and automatically open the bottom panel.
 - 屏幕左半边纵向滑动：调整视频亮度；右半边纵向滑动：调整音量。  
-  Vertical swipe on the left half adjusts video brightness; vertical swipe on the right half adjusts volume.
+  Vertical swipe on the left half adjusts video brightness; vertical swipe on the right half adjusts volume. The corresponding indicator appears on the same side.
 - 点击进度条：直接定位播放进度。  
   Tap the progress bar: jump to the target position.
 - 暂停时点击屏幕中央图标：恢复播放。  
