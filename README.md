@@ -4,8 +4,8 @@
 
 ## 1.4.1 更新 / Release Notes
 
-- 字幕选择器现在会同时显示视频内嵌字幕和视频同文件夹中的外部字幕候选。<br>
-  The subtitle selector now includes embedded tracks and external subtitle candidates from the video's folder.
+- 字幕选择器现在会同时显示视频内嵌字幕和视频同文件夹中的外部字幕候选；目录路径按大小写精确匹配。<br>
+  The subtitle selector includes embedded tracks and external subtitle candidates from the video's folder; directory paths are matched case-sensitively.
 - 同目录支持格式字幕超过 3 个时，会按视频主文件名和语言或版本后缀甄别外部字幕，例如 `movie.srt`、`movie.zh.srt`、`movie.en-US.ass`。<br>
   When the folder contains more than 3 supported subtitle files, external subtitles are filtered by the video's base name and language or version suffix, such as `movie.srt`, `movie.zh.srt`, or `movie.en-US.ass`.
 - 基础设置增加 SMB / WebDAV 文件首次加载等待时间，默认值为 30 秒，用于网络较慢或清晰度较高的视频。<br>
@@ -197,8 +197,8 @@ This section describes the main controls available in the current version, with 
   `+`: open or close the bottom progress control panel.
 - 底部面板当前支持旋转、长短跳转、播放暂停、音轨、字幕、音量与传输速率显示。  
   The bottom panel currently supports rotation, long/short seek, play/pause, audio track, subtitle, volume, and transfer-speed display.
-- 字幕选择会同时包含视频内嵌字幕和视频同文件夹中的外部字幕。同目录支持格式字幕文件不超过 3 个时会全部列出，不按文件名筛选；超过 3 个时，仅列出以视频主文件名开头、并用点号、下划线或短横线连接语言或版本后缀的字幕，例如 `movie.srt`、`movie.zh.srt`、`movie.en-US.ass`。<br>
-  The subtitle selector includes embedded tracks and external subtitle files from the video's folder. If that folder has 3 or fewer supported subtitle files, all are listed regardless of filename. When there are more than 3, only files starting with the video's base name and using a dot, underscore, or hyphen before a language or version suffix are listed, such as `movie.srt`, `movie.zh.srt`, or `movie.en-US.ass`.
+- 字幕选择会同时包含视频内嵌字幕和视频同文件夹中的外部字幕，目录路径按大小写精确匹配。同目录支持格式字幕文件不超过 3 个时会全部列出，不按文件名筛选；超过 3 个时，仅列出以视频主文件名开头、并用点号、下划线或短横线连接语言或版本后缀的字幕，例如 `movie.srt`、`movie.zh.srt`、`movie.en-US.ass`。<br>
+  The subtitle selector includes embedded tracks and external subtitle files from the video's folder, with case-sensitive directory matching. If that folder has 3 or fewer supported subtitle files, all are listed regardless of filename. When there are more than 3, only files starting with the video's base name and using a dot, underscore, or hyphen before a language or version suffix are listed, such as `movie.srt`, `movie.zh.srt`, or `movie.en-US.ass`.
 
 触控操作 / Touch controls:
 

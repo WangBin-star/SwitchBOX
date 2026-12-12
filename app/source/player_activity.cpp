@@ -223,7 +223,34 @@ void discover_external_subtitles(switchbox::core::PlaybackTarget& target) {
     subtitle_browse_settings.playable_extensions =
         switchbox::core::external_subtitle_extensions_csv();
 
+    const std::string expected_video_directory =
+        switchbox::core::subtitle_normalize_path(directory_path);
     std::vector<std::string> candidate_paths;
+    size_t rejected_outside_directory_count = 0;
+    size_t rejected_outside_directory_logged = 0;
+    const auto add_candidate_if_in_video_directory = [&](const std::string& path) {
+        if (!switchbox::core::is_external_subtitle_file(path)) {
+            return;
+        }
+
+        const std::string candidate_directory =
+            switchbox::core::subtitle_parent_path(path);
+        if (candidate_directory != expected_video_directory ||
+            !switchbox::core::subtitle_file_is_in_same_directory(video_path, path)) {
+            ++rejected_outside_directory_count;
+            if (rejected_outside_directory_logged < 8) {
+                switchbox::core::switch_mpv_append_debug_log_note(
+                    "subtitle_discovery rejected_outside_directory path=" + path +
+                    " expected_directory=" + expected_video_directory +
+                    " candidate_directory=" + candidate_directory);
+                ++rejected_outside_directory_logged;
+            }
+            return;
+        }
+
+        candidate_paths.push_back(path);
+    };
+
     if (is_smb) {
         const auto result = switchbox::core::browse_smb_directory(
             smb_source,
@@ -237,9 +264,8 @@ void discover_external_subtitles(switchbox::core::PlaybackTarget& target) {
 
         candidate_paths.reserve(result.entries.size());
         for (const auto& entry : result.entries) {
-            if (!entry.is_directory &&
-                switchbox::core::subtitle_file_is_in_same_directory(video_path, entry.relative_path)) {
-                candidate_paths.push_back(entry.relative_path);
+            if (!entry.is_directory) {
+                add_candidate_if_in_video_directory(entry.relative_path);
             }
         }
     } else if (is_webdav) {
@@ -255,11 +281,16 @@ void discover_external_subtitles(switchbox::core::PlaybackTarget& target) {
 
         candidate_paths.reserve(result.entries.size());
         for (const auto& entry : result.entries) {
-            if (!entry.is_directory &&
-                switchbox::core::subtitle_file_is_in_same_directory(video_path, entry.relative_path)) {
-                candidate_paths.push_back(entry.relative_path);
+            if (!entry.is_directory) {
+                add_candidate_if_in_video_directory(entry.relative_path);
             }
         }
+    }
+
+    if (rejected_outside_directory_count > rejected_outside_directory_logged) {
+        switchbox::core::switch_mpv_append_debug_log_note(
+            "subtitle_discovery rejected_outside_directory additional_count=" +
+            std::to_string(rejected_outside_directory_count - rejected_outside_directory_logged));
     }
 
     std::sort(candidate_paths.begin(), candidate_paths.end(), [](const std::string& lhs, const std::string& rhs) {
@@ -274,10 +305,8 @@ void discover_external_subtitles(switchbox::core::PlaybackTarget& target) {
             candidate_paths.begin(),
             candidate_paths.end(),
             [](const std::string& lhs, const std::string& rhs) {
-                return switchbox::core::subtitle_ascii_lower(
-                           switchbox::core::subtitle_file_name(lhs)) ==
-                    switchbox::core::subtitle_ascii_lower(
-                           switchbox::core::subtitle_file_name(rhs));
+                return switchbox::core::subtitle_normalize_path(lhs) ==
+                    switchbox::core::subtitle_normalize_path(rhs);
             }),
         candidate_paths.end());
 
@@ -337,7 +366,18 @@ void discover_external_subtitles(switchbox::core::PlaybackTarget& target) {
     target.external_subtitle_paths = std::move(candidate_paths);
     switchbox::core::switch_mpv_append_debug_log_note(
         "subtitle_discovery source=" + std::string(is_smb ? "smb" : "webdav") +
+        " video_path=" + video_path +
+        " expected_directory=" + expected_video_directory +
         " count=" + std::to_string(target.external_subtitle_paths.size()));
+    for (size_t index = 0; index < target.external_subtitle_paths.size() && index < 12; ++index) {
+        switchbox::core::switch_mpv_append_debug_log_note(
+            "subtitle_discovery candidate path=" + target.external_subtitle_paths[index]);
+    }
+    if (target.external_subtitle_paths.size() > 12) {
+        switchbox::core::switch_mpv_append_debug_log_note(
+            "subtitle_discovery candidate additional_count=" +
+            std::to_string(target.external_subtitle_paths.size() - 12));
+    }
 }
 
 bool direction_left_pressed(const brls::ControllerState& state) {

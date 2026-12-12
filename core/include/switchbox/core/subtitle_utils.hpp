@@ -105,8 +105,9 @@ inline bool subtitle_file_is_in_same_directory(
         return false;
     }
 
-    return subtitle_ascii_lower(subtitle_parent_path(video_path)) ==
-        subtitle_ascii_lower(subtitle_parent_path(subtitle_path));
+    // Directory components are case-sensitive on WebDAV and on some SMB
+    // servers. Only subtitle filenames use case-insensitive matching.
+    return subtitle_parent_path(video_path) == subtitle_parent_path(subtitle_path);
 }
 
 inline bool subtitle_suffix_token_is_qualifier(std::string_view token) {
