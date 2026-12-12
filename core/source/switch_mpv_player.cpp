@@ -73,6 +73,28 @@ std::string sanitize_debug_log_message(std::string value) {
             ch = ' ';
         }
     }
+
+    // Playback notes can contain the original SMB/WebDAV URL. Redact URL
+    // userinfo before writing any message so enabling diagnostics cannot put
+    // configured usernames or passwords into playback_debug.log.
+    size_t search_from = 0;
+    while (true) {
+        const size_t scheme_end = value.find("://", search_from);
+        if (scheme_end == std::string::npos) {
+            break;
+        }
+
+        const size_t authority_begin = scheme_end + 3;
+        const size_t authority_end = value.find_first_of("/?# \t", authority_begin);
+        const size_t at_sign = value.find('@', authority_begin);
+        if (at_sign != std::string::npos &&
+            (authority_end == std::string::npos || at_sign < authority_end)) {
+            value.replace(authority_begin, at_sign - authority_begin, "***");
+            search_from = authority_begin + 3;
+        } else {
+            search_from = authority_end == std::string::npos ? value.size() : authority_end;
+        }
+    }
     return value;
 }
 

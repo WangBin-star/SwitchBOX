@@ -1,6 +1,13 @@
 # SwitchBOX
 
-当前版本 / Current version: `1.3.1`
+当前版本 / Current version: `1.4.1`
+
+## 1.4.1 更新 / Release Notes
+
+- 字幕选择器现在会同时显示视频内嵌字幕和视频同文件夹中的匹配外部字幕。<br>
+  The subtitle selector now includes embedded tracks and matching external subtitle files from the video's folder.
+- 外部字幕只接受与视频主文件名一致、并通过点号、下划线或短横线连接语言或版本后缀的文件名，例如 `movie.srt`、`movie.zh.srt`、`movie.en-US.ass`；其他视频的字幕不会混入当前视频。<br>
+  External subtitles must share the video's base name and use a dot, underscore, or hyphen before a language or version suffix, such as `movie.srt`, `movie.zh.srt`, or `movie.en-US.ass`; subtitles for other videos are excluded.
 
 ## 1.3.1 更新 / Release Notes
 
