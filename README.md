@@ -8,6 +8,12 @@
   The subtitle selector now includes embedded tracks and external subtitle candidates from the video's folder.
 - 同目录支持格式字幕超过 3 个时，会按视频主文件名和语言或版本后缀甄别外部字幕，例如 `movie.srt`、`movie.zh.srt`、`movie.en-US.ass`。<br>
   When the folder contains more than 3 supported subtitle files, external subtitles are filtered by the video's base name and language or version suffix, such as `movie.srt`, `movie.zh.srt`, or `movie.en-US.ass`.
+- 基础设置增加 SMB / WebDAV 文件首次加载等待时间，默认值为 30 秒，用于网络较慢或清晰度较高的视频。<br>
+  Basic settings now include a 30-second default initial-load wait for SMB / WebDAV files, helping slower networks and higher-resolution videos.
+- 播放器增加全局亮度调节：左摇杆上下或屏幕左半边上下滑动调整亮度，右摇杆上下或屏幕右半边上下滑动调整音量；亮度范围为 `-50` 到 `+50`，默认 `0`。<br>
+  Added global player brightness control: use Left Stick up/down or vertical swipes on the left half for brightness, and Right Stick up/down or swipes on the right half for volume. Brightness ranges from `-50` to `+50`, with `0` as the default.
+- 修复长时间休眠后 SMB 播放连接失效的问题；返回主页并重新打开 SMB 卡片后会重新建立连接。<br>
+  Fixed stale SMB playback connections after long sleep; returning Home and reopening the SMB card establishes a fresh connection.
 
 ## 1.3.1 更新 / Release Notes
 
