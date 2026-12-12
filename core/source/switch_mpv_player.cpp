@@ -1758,6 +1758,7 @@ public:
         append_debug_log("[open] mpv_command_async queued successfully");
         this->set_speed(1.0);
         this->set_volume(this->playback_volume);
+        this->set_brightness(this->playback_brightness);
         process_pending_events();
         return true;
     }
@@ -1962,6 +1963,28 @@ public:
 
     int get_volume() const {
         return this->playback_volume;
+    }
+
+    bool set_brightness(int brightness) {
+        if (this->handle == nullptr) {
+            return false;
+        }
+
+        brightness = std::clamp(brightness, -50, 50);
+        double value = static_cast<double>(brightness);
+        const int rc = mpv_set_property(this->handle, "brightness", MPV_FORMAT_DOUBLE, &value);
+        if (rc < 0) {
+            this->last_error = std::string("Set brightness failed: ") + mpv_error_string(rc);
+            append_debug_log("[input] set_brightness failed: " + this->last_error);
+            return false;
+        }
+
+        this->playback_brightness = brightness;
+        return true;
+    }
+
+    int get_brightness() const {
+        return this->playback_brightness;
     }
 
     int64_t get_transfer_speed_bytes_per_second() {
@@ -3355,6 +3378,7 @@ private:
     double playback_speed = 1.0;
     int video_rotation_degrees = 0;
     int playback_volume = 80;
+    int playback_brightness = 0;
     bool preferred_track_selection_pending = false;
     bool preferred_track_selection_applied = false;
     bool preferred_track_selection_waiting_for_restart = false;
@@ -3490,6 +3514,14 @@ bool switch_mpv_set_volume(int volume) {
 
 int switch_mpv_get_volume() {
     return SwitchMpvPlayer::instance().get_volume();
+}
+
+bool switch_mpv_set_brightness(int brightness) {
+    return SwitchMpvPlayer::instance().set_brightness(brightness);
+}
+
+int switch_mpv_get_brightness() {
+    return SwitchMpvPlayer::instance().get_brightness();
 }
 
 int64_t switch_mpv_get_transfer_speed_bytes_per_second() {
@@ -3644,6 +3676,14 @@ bool switch_mpv_set_volume(int) {
 
 int switch_mpv_get_volume() {
     return 100;
+}
+
+bool switch_mpv_set_brightness(int) {
+    return false;
+}
+
+int switch_mpv_get_brightness() {
+    return 0;
 }
 
 int64_t switch_mpv_get_transfer_speed_bytes_per_second() {

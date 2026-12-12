@@ -157,6 +157,8 @@ This section describes the main controls available in the current version, with 
   `X`: valid for `SMB / WebDAV` files; after confirmation, exit the player, delete the file, and return to the list.
 - `上 / 下`：调整音量。  
   `Up / Down`: adjust volume.
+- 左摇杆上下：调整视频亮度，范围为 `-50` 到 `+50`，`0` 为原始亮度；右摇杆上下：调整音量。打开浮窗或底部控制栏后，摇杆上下继续保留原有菜单导航。<br>
+  Left stick up/down adjusts video brightness from `-50` to `+50`, with `0` as the original value. Right stick up/down adjusts volume. When an overlay or the bottom controls are open, stick navigation keeps its existing behavior.
 
 跳转与倍速 / Seeking and speed:
 
@@ -196,8 +198,8 @@ This section describes the main controls available in the current version, with 
   Double-tap the screen: pause current playback.
 - 横向滑动：按比例快进 / 快退，并自动打开底部进度面板。  
   Horizontal swipe: proportional seek and automatically open the bottom panel.
-- 纵向滑动：调整音量。  
-  Vertical swipe: adjust volume.
+- 屏幕左半边纵向滑动：调整视频亮度；右半边纵向滑动：调整音量。  
+  Vertical swipe on the left half adjusts video brightness; vertical swipe on the right half adjusts volume.
 - 点击进度条：直接定位播放进度。  
   Tap the progress bar: jump to the target position.
 - 暂停时点击屏幕中央图标：恢复播放。  

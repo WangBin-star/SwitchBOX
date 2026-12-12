@@ -401,7 +401,11 @@ PlayerVideoSurface::PlayerVideoSurface()
             this->horizontal_pan_handler(status.state, delta_x / width);
         } else if (this->active_pan_axis == ActivePanAxis::Vertical && this->vertical_pan_handler) {
             const float height = std::max(1.0f, this->getHeight());
-            this->vertical_pan_handler(status.state, (status.startPosition.y - status.position.y) / height);
+            const float width = std::max(1.0f, this->getWidth());
+            this->vertical_pan_handler(
+                status.state,
+                (status.startPosition.y - status.position.y) / height,
+                std::clamp(status.startPosition.x / width, 0.0f, 1.0f));
         }
 
         if (status.state == brls::GestureState::END) {
@@ -464,7 +468,8 @@ void PlayerVideoSurface::set_horizontal_pan_handler(std::function<void(brls::Ges
     this->horizontal_pan_handler = std::move(handler);
 }
 
-void PlayerVideoSurface::set_vertical_pan_handler(std::function<void(brls::GestureState, float)> handler) {
+void PlayerVideoSurface::set_vertical_pan_handler(
+    std::function<void(brls::GestureState, float, float)> handler) {
     this->vertical_pan_handler = std::move(handler);
 }
 

@@ -29,6 +29,7 @@ private:
     void start_playback_with_target(const switchbox::core::PlaybackTarget& next_target);
     bool prepare_switch_renderer_if_needed(std::string& error_message);
     void save_player_volume_if_needed();
+    void save_player_brightness_if_needed();
     void begin_async_startup_for_target(const switchbox::core::PlaybackTarget& next_target);
     void poll_pending_startup_task();
     void cancel_pending_startup_task();
@@ -81,6 +82,7 @@ private:
     void present_runtime_error_if_needed();
     void stop_playback_session_before_leave(bool persist_resume = true);
     void adjust_volume(int delta);
+    void adjust_brightness(int delta);
     void poll_track_selector_state();
     bool seek_relative(double seconds);
     bool seek_absolute(double seconds);
@@ -90,7 +92,7 @@ private:
     void ensure_controls_panel_visible_for_touch();
     void handle_touch_double_tap();
     void handle_touch_horizontal_pan(brls::GestureState state, float delta_ratio);
-    void handle_touch_vertical_pan(brls::GestureState state, float delta_ratio);
+    void handle_touch_vertical_pan(brls::GestureState state, float delta_ratio, float start_x_ratio);
     void handle_touch_progress_tap(float ratio);
     void confirm_delete_current_file();
     std::string find_next_focus_after_delete() const;
@@ -147,6 +149,8 @@ private:
     PlayerVideoSurface* video_surface = nullptr;
     bool player_volume_dirty = false;
     int session_volume = 80;
+    bool player_brightness_dirty = false;
+    int session_brightness = 0;
     double applied_speed = 1.0;
     std::vector<TrackSelectionState> audio_track_options;
     std::vector<TrackSelectionState> subtitle_track_options;
@@ -201,10 +205,19 @@ private:
     double touch_seek_anchor_seconds = 0.0;
     bool touch_vertical_pan_active = false;
     int touch_volume_anchor = 0;
-    bool dpad_left_stick_up_pressed = false;
-    bool dpad_left_stick_down_pressed = false;
+    int touch_brightness_anchor = 0;
+    bool left_stick_up_pressed_state = false;
+    bool left_stick_down_pressed_state = false;
+    bool right_stick_up_pressed_state = false;
+    bool right_stick_down_pressed_state = false;
     bool dpad_left_stick_left_pressed = false;
     bool dpad_left_stick_right_pressed = false;
+    int last_left_stick_vertical_repeat_direction = 0;
+    int last_right_stick_vertical_repeat_direction = 0;
+    std::chrono::steady_clock::time_point last_left_stick_vertical_repeat_time =
+        std::chrono::steady_clock::time_point::min();
+    std::chrono::steady_clock::time_point last_right_stick_vertical_repeat_time =
+        std::chrono::steady_clock::time_point::min();
 
     switchbox::core::PlaybackTarget target;
 };

@@ -211,6 +211,7 @@ bool general_settings_equal(
            lhs.y_hold_speed_multiplier == rhs.y_hold_speed_multiplier &&
            lhs.continuous_seek_interval_ms == rhs.continuous_seek_interval_ms &&
            lhs.player_volume == rhs.player_volume &&
+           lhs.player_brightness == rhs.player_brightness &&
            lhs.use_preferred_audio_language == rhs.use_preferred_audio_language &&
            lhs.preferred_audio_language == rhs.preferred_audio_language &&
            lhs.use_preferred_subtitle_language == rhs.use_preferred_subtitle_language &&

@@ -546,6 +546,7 @@ void PlayerActivity::willAppear(bool resetState) {
 
 PlayerActivity::~PlayerActivity() {
     save_player_volume_if_needed();
+    save_player_brightness_if_needed();
     stop_playback_session_before_leave();
 }
 
@@ -580,8 +581,11 @@ void PlayerActivity::initialize_switch_player_state() {
         this->video_surface->set_horizontal_pan_handler([this](brls::GestureState state, float delta_ratio) {
             handle_touch_horizontal_pan(state, delta_ratio);
         });
-        this->video_surface->set_vertical_pan_handler([this](brls::GestureState state, float delta_ratio) {
-            handle_touch_vertical_pan(state, delta_ratio);
+        this->video_surface->set_vertical_pan_handler([this](
+                                                              brls::GestureState state,
+                                                              float delta_ratio,
+                                                              float start_x_ratio) {
+            handle_touch_vertical_pan(state, delta_ratio, start_x_ratio);
         });
     }
 
@@ -602,9 +606,14 @@ void PlayerActivity::initialize_switch_player_state() {
     }
 
     this->session_volume = std::clamp(switchbox::core::AppConfigStore::current().general.player_volume, 0, 100);
+    this->session_brightness = std::clamp(
+        switchbox::core::AppConfigStore::current().general.player_brightness,
+        -50,
+        50);
     this->applied_speed = 1.0;
     start_playback_with_target(this->target);
     switchbox::core::switch_mpv_set_volume(this->session_volume);
+    switchbox::core::switch_mpv_set_brightness(this->session_brightness);
 }
 
 void PlayerActivity::cancel_pending_startup_task() {
@@ -800,6 +809,7 @@ void PlayerActivity::apply_started_target_state(const switchbox::core::PlaybackT
     switchbox::core::switch_mpv_set_speed(1.0);
     apply_hold_speed_if_needed();
     switchbox::core::switch_mpv_set_volume(this->session_volume);
+    switchbox::core::switch_mpv_set_brightness(this->session_brightness);
     refresh_resume_restore_state_for_target();
     refresh_overlay_entries(true);
 }
@@ -1135,6 +1145,17 @@ void PlayerActivity::save_player_volume_if_needed() {
     config.general.player_volume = std::clamp(this->session_volume, 0, 100);
     (void)switchbox::core::AppConfigStore::save();
     this->player_volume_dirty = false;
+}
+
+void PlayerActivity::save_player_brightness_if_needed() {
+    if (!this->player_brightness_dirty) {
+        return;
+    }
+
+    auto& config = switchbox::core::AppConfigStore::mutable_config();
+    config.general.player_brightness = std::clamp(this->session_brightness, -50, 50);
+    (void)switchbox::core::AppConfigStore::save();
+    this->player_brightness_dirty = false;
 }
 
 bool PlayerActivity::handle_a_action() {
@@ -2118,12 +2139,10 @@ void PlayerActivity::update_auto_sleep_state() {
 void PlayerActivity::apply_directional_input_fallback_if_needed() {
     const auto& controller = brls::Application::getControllerState();
 
-    const bool up_pressed =
-        left_stick_up_pressed(controller) ||
-        right_stick_up_pressed(controller);
-    const bool down_pressed =
-        left_stick_down_pressed(controller) ||
-        right_stick_down_pressed(controller);
+    const bool left_up_pressed = left_stick_up_pressed(controller);
+    const bool left_down_pressed = left_stick_down_pressed(controller);
+    const bool right_up_pressed = right_stick_up_pressed(controller);
+    const bool right_down_pressed = right_stick_down_pressed(controller);
     const bool left_pressed =
         left_stick_left_pressed(controller) ||
         right_stick_left_pressed(controller);
@@ -2131,12 +2150,38 @@ void PlayerActivity::apply_directional_input_fallback_if_needed() {
         left_stick_right_pressed(controller) ||
         right_stick_right_pressed(controller);
 
-    if (up_pressed && !this->dpad_left_stick_up_pressed) {
-        handle_up_action();
-    }
+    const bool menu_navigation_active = this->overlay_visible || this->controls_visible;
+    if (menu_navigation_active) {
+        const bool up_pressed = left_up_pressed || right_up_pressed;
+        const bool down_pressed = left_down_pressed || right_down_pressed;
+        const bool previous_up_pressed =
+            this->left_stick_up_pressed_state || this->right_stick_up_pressed_state;
+        const bool previous_down_pressed =
+            this->left_stick_down_pressed_state || this->right_stick_down_pressed_state;
 
-    if (down_pressed && !this->dpad_left_stick_down_pressed) {
-        handle_down_action();
+        if (up_pressed && !previous_up_pressed) {
+            handle_up_action();
+        }
+
+        if (down_pressed && !previous_down_pressed) {
+            handle_down_action();
+        }
+    } else {
+        if (left_up_pressed && !this->left_stick_up_pressed_state) {
+            adjust_brightness(+5);
+        }
+
+        if (left_down_pressed && !this->left_stick_down_pressed_state) {
+            adjust_brightness(-5);
+        }
+
+        if (right_up_pressed && !this->right_stick_up_pressed_state) {
+            adjust_volume(+5);
+        }
+
+        if (right_down_pressed && !this->right_stick_down_pressed_state) {
+            adjust_volume(-5);
+        }
     }
 
     if (left_pressed && !this->dpad_left_stick_left_pressed) {
@@ -2147,14 +2192,78 @@ void PlayerActivity::apply_directional_input_fallback_if_needed() {
         handle_right_action();
     }
 
-    this->dpad_left_stick_up_pressed = up_pressed;
-    this->dpad_left_stick_down_pressed = down_pressed;
+    this->left_stick_up_pressed_state = left_up_pressed;
+    this->left_stick_down_pressed_state = left_down_pressed;
+    this->right_stick_up_pressed_state = right_up_pressed;
+    this->right_stick_down_pressed_state = right_down_pressed;
     this->dpad_left_stick_left_pressed = left_pressed;
     this->dpad_left_stick_right_pressed = right_pressed;
 }
 
 void PlayerActivity::apply_vertical_repeat_if_needed() {
     const auto& controller = brls::Application::getControllerState();
+
+    if (!(this->overlay_visible || this->controls_visible)) {
+        this->last_vertical_repeat_direction = 0;
+        this->last_vertical_repeat_time = std::chrono::steady_clock::time_point::min();
+
+        const bool left_up_pressed = left_stick_up_pressed(controller);
+        const bool left_down_pressed = left_stick_down_pressed(controller);
+        const bool right_up_pressed = right_stick_up_pressed(controller);
+        const bool right_down_pressed = right_stick_down_pressed(controller);
+        const bool dpad_up_pressed = controller.buttons[brls::BUTTON_UP];
+        const bool dpad_down_pressed = controller.buttons[brls::BUTTON_DOWN];
+
+        const auto now = std::chrono::steady_clock::now();
+        const auto apply_repeat = [this, &now](
+                                       bool up_pressed,
+                                       bool down_pressed,
+                                       int& last_direction,
+                                       std::chrono::steady_clock::time_point& last_time,
+                                       const auto& repeat_action) {
+            int direction = 0;
+            if (up_pressed != down_pressed) {
+                direction = up_pressed ? -1 : 1;
+            }
+
+            if (direction == 0) {
+                last_direction = 0;
+                last_time = std::chrono::steady_clock::time_point::min();
+                return;
+            }
+
+            if (direction != last_direction) {
+                last_direction = direction;
+                last_time = now + std::chrono::milliseconds(this->button_long_press_threshold_ms);
+                return;
+            }
+
+            if (last_time != std::chrono::steady_clock::time_point::min() && now < last_time) {
+                return;
+            }
+
+            last_time = now + std::chrono::milliseconds(kPlayerVerticalRepeatIntervalMs);
+            repeat_action(direction);
+        };
+
+        apply_repeat(
+            left_up_pressed,
+            left_down_pressed,
+            this->last_left_stick_vertical_repeat_direction,
+            this->last_left_stick_vertical_repeat_time,
+            [this](int direction) {
+                adjust_brightness(direction < 0 ? +5 : -5);
+            });
+        apply_repeat(
+            dpad_up_pressed || right_up_pressed,
+            dpad_down_pressed || right_down_pressed,
+            this->last_right_stick_vertical_repeat_direction,
+            this->last_right_stick_vertical_repeat_time,
+            [this](int direction) {
+                adjust_volume(direction < 0 ? +5 : -5);
+            });
+        return;
+    }
 
     const bool up_pressed =
         controller.buttons[brls::BUTTON_UP] ||
@@ -2608,6 +2717,18 @@ void PlayerActivity::adjust_volume(int delta) {
     }
 }
 
+void PlayerActivity::adjust_brightness(int delta) {
+    const int next_brightness = std::clamp(this->session_brightness + delta, -50, 50);
+    if (next_brightness == this->session_brightness) {
+        return;
+    }
+
+    if (switchbox::core::switch_mpv_set_brightness(next_brightness)) {
+        this->session_brightness = next_brightness;
+        this->player_brightness_dirty = true;
+    }
+}
+
 bool PlayerActivity::seek_relative(double seconds) {
     return switchbox::core::switch_mpv_seek_relative_seconds(seconds);
 }
@@ -2666,7 +2787,10 @@ void PlayerActivity::handle_touch_horizontal_pan(brls::GestureState state, float
     }
 }
 
-void PlayerActivity::handle_touch_vertical_pan(brls::GestureState state, float delta_ratio) {
+void PlayerActivity::handle_touch_vertical_pan(
+    brls::GestureState state,
+    float delta_ratio,
+    float start_x_ratio) {
     const auto& general = switchbox::core::AppConfigStore::current().general;
     if (!general.touch_enable || !general.touch_player_gestures) {
         this->touch_vertical_pan_active = false;
@@ -2676,17 +2800,21 @@ void PlayerActivity::handle_touch_vertical_pan(brls::GestureState state, float d
     if (!this->touch_vertical_pan_active) {
         this->touch_vertical_pan_active = true;
         this->touch_volume_anchor = this->session_volume;
+        this->touch_brightness_anchor = this->session_brightness;
     }
 
     if (!this->touch_vertical_pan_active) {
         return;
     }
 
-    const int target_volume = std::clamp(
-        this->touch_volume_anchor + static_cast<int>(std::lround(delta_ratio * 100.0f)),
-        0,
-        100);
-    adjust_volume(target_volume - this->session_volume);
+    const int delta = static_cast<int>(std::lround(delta_ratio * 100.0f));
+    if (start_x_ratio < 0.5f) {
+        const int target_brightness = std::clamp(this->touch_brightness_anchor + delta, -50, 50);
+        adjust_brightness(target_brightness - this->session_brightness);
+    } else {
+        const int target_volume = std::clamp(this->touch_volume_anchor + delta, 0, 100);
+        adjust_volume(target_volume - this->session_volume);
+    }
 
     if (state == brls::GestureState::END) {
         this->touch_vertical_pan_active = false;

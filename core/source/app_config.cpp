@@ -313,8 +313,8 @@ int read_button_long_press_threshold_ms_from_file(const std::filesystem::path& p
     return std::max(10, value);
 }
 
-const std::array<std::string_view, 23>& required_general_keys() {
-    static constexpr std::array<std::string_view, 23> keys = {
+const std::array<std::string_view, 24>& required_general_keys() {
+    static constexpr std::array<std::string_view, 24> keys = {
         "language",
         "playable_extensions",
         "sort_order",
@@ -326,6 +326,7 @@ const std::array<std::string_view, 23>& required_general_keys() {
         "y_hold_speed_multiplier",
         "continuous_seek_interval_ms",
         "player_volume",
+        "player_brightness",
         "player_volume_osd_duration_ms",
         "player_loading_overlay_delay_ms",
         "overlay_marquee_delay_ms",
@@ -438,6 +439,9 @@ std::string general_key_value_from_config(const GeneralSettings& general, std::s
     if (key == "player_volume") {
         return std::to_string(general.player_volume);
     }
+    if (key == "player_brightness") {
+        return std::to_string(general.player_brightness);
+    }
     if (key == "player_volume_osd_duration_ms") {
         return std::to_string(general.player_volume_osd_duration_ms);
     }
@@ -544,6 +548,9 @@ std::vector<std::string> general_key_comment_lines(std::string_view key) {
     }
     if (key == "player_volume") {
         return {"; 鎾斁鍣ㄩ粯璁ら煶閲忥紙0-100锛夛紝杩涘叆鎾斁鍣ㄦ椂璇诲彇锛岄€€鍑烘椂鍐欏洖 / Player volume (0-100), loaded on player open and written back on exit"};
+    }
+    if (key == "player_brightness") {
+        return {"; 视频亮度调节（-50 到 +50），0=原始亮度，全局保存 / Video brightness adjustment (-50 to +50), 0 = original, saved globally"};
     }
     if (key == "player_volume_osd_duration_ms") {
         return {"; 鍙充晶闊抽噺娴獥鏄剧ず鏃堕暱锛堟绉掞級锛?=涓嶆樉绀?/ Right-side volume OSD duration in milliseconds, 0 = disabled"};
@@ -839,6 +846,12 @@ void load_config_from_document(const IniDocument& document, AppConfig& config) {
     } else if (config.general.player_volume > 100) {
         config.general.player_volume = 100;
     }
+    config.general.player_brightness = std::clamp(
+        parse_int(
+            get_value(document, "general", "player_brightness"),
+            config.general.player_brightness),
+        -50,
+        50);
     config.general.player_volume_osd_duration_ms = parse_int(
         get_value(document, "general", "player_volume_osd_duration_ms"),
         config.general.player_volume_osd_duration_ms);
@@ -1075,6 +1088,9 @@ bool write_config_file(const AppPaths& paths, const AppConfig& config) {
     output << '\n';
     output << "; 鎾斁鍣ㄩ粯璁ら煶閲忥紙0-100锛夛紝杩涘叆鎾斁鍣ㄦ椂璇诲彇锛岄€€鍑烘椂鍐欏洖 / Player volume (0-100), loaded on player open and written back on exit" << '\n';
     output << "player_volume=" << config.general.player_volume << '\n';
+    output << '\n';
+    output << "; 视频亮度调节（-50 到 +50），0=原始亮度，全局保存 / Video brightness adjustment (-50 to +50), 0 = original, saved globally" << '\n';
+    output << "player_brightness=" << config.general.player_brightness << '\n';
     output << '\n';
     output << "; 鍙充晶闊抽噺娴獥鏄剧ず鏃堕暱锛堟绉掞級锛?=涓嶆樉绀?/ Right-side volume OSD duration in milliseconds, 0 = disabled" << '\n';
     output << "player_volume_osd_duration_ms=" << config.general.player_volume_osd_duration_ms << '\n';

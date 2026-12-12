@@ -27,6 +27,7 @@ struct GeneralSettings {
     float y_hold_speed_multiplier = 2.0f;
     int continuous_seek_interval_ms = 300;
     int player_volume = 50;
+    int player_brightness = 0;
     int player_volume_osd_duration_ms = 500;
     int player_loading_overlay_delay_ms = 1000;
     int overlay_marquee_delay_ms = 500;

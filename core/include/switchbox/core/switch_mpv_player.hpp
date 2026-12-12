@@ -50,6 +50,8 @@ bool switch_mpv_rotate_clockwise_90();
 int switch_mpv_get_video_rotation_degrees();
 bool switch_mpv_set_volume(int volume);
 int switch_mpv_get_volume();
+bool switch_mpv_set_brightness(int brightness);
+int switch_mpv_get_brightness();
 int64_t switch_mpv_get_transfer_speed_bytes_per_second();
 std::uint64_t switch_mpv_get_playback_restart_at_ms();
 std::vector<MpvTrackOption> switch_mpv_list_audio_tracks();
