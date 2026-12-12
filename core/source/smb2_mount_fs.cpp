@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -38,6 +39,13 @@ namespace {
 
 constexpr const char* kDeviceName = "smb0";
 constexpr const char* kMountName = "smb0:";
+constexpr size_t kFileHandleDiagnosticPathCapacity = 512;
+
+std::uint64_t monotonic_milliseconds() {
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count());
+}
 
 struct ParsedShareTarget {
     std::string share_name;
@@ -325,17 +333,24 @@ public:
 
 private:
     struct FileHandle {
-        smb2fh* handle = nullptr;
-        smb2_stat_64 metadata {};
-        off_t offset = 0;
-        std::string path;
-        std::chrono::steady_clock::time_point diagnostic_until {};
-        std::uint64_t read_sequence = 0;
+        smb2fh* handle;
+        smb2_stat_64 metadata;
+        off_t offset;
+        char diagnostic_path[kFileHandleDiagnosticPathCapacity];
+        std::uint64_t diagnostic_until_ms;
+        std::uint64_t read_sequence;
     };
 
     struct DirectoryHandle {
-        size_t index = 0;
+        size_t index;
     };
+
+    // devoptab supplies these buffers as raw fileStruct/dirStruct storage and
+    // does not run C++ constructors for them. Keep both layouts POD-like.
+    static_assert(std::is_trivial_v<FileHandle>);
+    static_assert(std::is_standard_layout_v<FileHandle>);
+    static_assert(std::is_trivial_v<DirectoryHandle>);
+    static_assert(std::is_standard_layout_v<DirectoryHandle>);
 
     std::vector<std::string> make_virtual_segments(const char* path) const {
         std::string raw = path == nullptr ? "" : path;
@@ -434,10 +449,13 @@ private:
             stat_started - open_started).count();
         const auto stat_elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - stat_started).count();
-        file->path = smb_path;
+        const size_t diagnostic_path_length =
+            std::min(smb_path.size(), sizeof(file->diagnostic_path) - 1);
+        std::memcpy(file->diagnostic_path, smb_path.data(), diagnostic_path_length);
+        file->diagnostic_path[diagnostic_path_length] = '\0';
         file->offset = 0;
         file->read_sequence = 0;
-        file->diagnostic_until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        file->diagnostic_until_ms = monotonic_milliseconds() + 60'000;
         switchbox::core::switch_mpv_append_debug_log_note(
             "smb_io open_ok path=" + smb_path +
             " size=" + std::to_string(file->metadata.smb2_size) +
@@ -481,7 +499,7 @@ private:
             file_size > kSmbReadDiagnosticTailWindowBytes
                 ? file_size - kSmbReadDiagnosticTailWindowBytes
                 : 0;
-        const bool in_diagnostic_window = read_started <= file->diagnostic_until;
+        const bool in_diagnostic_window = monotonic_milliseconds() <= file->diagnostic_until_ms;
         const bool near_file_tail = read_offset >= 0 &&
             static_cast<std::uint64_t>(read_offset) >= tail_window_start;
         const bool trace_read = in_diagnostic_window &&
@@ -491,7 +509,7 @@ private:
         if (trace_read) {
             switchbox::core::switch_mpv_append_debug_log_note(
                 "smb_io read_begin seq=" + std::to_string(read_sequence) +
-                " path=" + file->path +
+                " path=" + std::string(file->diagnostic_path) +
                 " offset=" + std::to_string(read_offset) +
                 " requested=" + std::to_string(len));
         }
@@ -508,7 +526,7 @@ private:
             const char* smb_error = smb2_get_error(self->smb2_.get());
             switchbox::core::switch_mpv_append_debug_log_note(
                 "smb_io read_failed seq=" + std::to_string(read_sequence) +
-                " path=" + file->path +
+                " path=" + std::string(file->diagnostic_path) +
                 " offset=" + std::to_string(read_offset) +
                 " requested=" + std::to_string(len) +
                 " elapsed_ms=" + std::to_string(elapsed_ms) +
@@ -521,7 +539,7 @@ private:
         if (trace_read || elapsed_ms >= 500) {
             switchbox::core::switch_mpv_append_debug_log_note(
                 "smb_io read_done seq=" + std::to_string(read_sequence) +
-                " path=" + file->path +
+                " path=" + std::string(file->diagnostic_path) +
                 " offset=" + std::to_string(read_offset) +
                 " requested=" + std::to_string(len) +
                 " returned=" + std::to_string(result) +
@@ -561,7 +579,7 @@ private:
         }
 
         file->offset = next_offset;
-        const auto now = std::chrono::steady_clock::now();
+        const std::uint64_t now_ms = monotonic_milliseconds();
         const std::uint64_t file_size = static_cast<std::uint64_t>(
             std::max<off_t>(0, static_cast<off_t>(file->metadata.smb2_size)));
         constexpr std::uint64_t kSmbSeekDiagnosticTailWindowBytes = 32ULL * 1024ULL * 1024ULL;
@@ -570,11 +588,11 @@ private:
                 ? file_size - kSmbSeekDiagnosticTailWindowBytes
                 : 0;
         const bool near_file_tail = static_cast<std::uint64_t>(next_offset) >= tail_window_start;
-        if (now <= file->diagnostic_until &&
+        if (now_ms <= file->diagnostic_until_ms &&
             (dir == SEEK_END || near_file_tail || next_offset < 1024 * 1024)) {
             const char* origin = dir == SEEK_END ? "end" : (dir == SEEK_CUR ? "current" : "start");
             switchbox::core::switch_mpv_append_debug_log_note(
-                "smb_io seek path=" + file->path +
+                "smb_io seek path=" + std::string(file->diagnostic_path) +
                 " origin=" + origin +
                 " from=" + std::to_string(old_offset) +
                 " to=" + std::to_string(next_offset) +

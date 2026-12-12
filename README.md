@@ -14,6 +14,8 @@
   Added global player brightness control: use Left Stick up/down or vertical swipes on the left half for brightness, and Right Stick up/down or swipes on the right half for volume. Brightness ranges from `-50` to `+50`, with `0` as the default.
 - 修复长时间休眠后 SMB 播放连接失效的问题；重新播放前会先确认旧播放器会话已停止，再重建 SMB 挂载。<br>
   Fixed stale SMB playback connections after long sleep; before reopening playback, SwitchBOX waits for the previous player session to stop, then remounts SMB.
+- 修复 SMB 文件句柄使用未构造的 C++ 字符串导致打开视频时闪退的问题。<br>
+  Fixed SMB video crashes caused by using an unconstructed C++ string in the file-handle buffer.
 
 ## 1.3.1 更新 / Release Notes
 
