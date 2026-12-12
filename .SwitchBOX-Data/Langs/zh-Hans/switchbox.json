@@ -334,6 +334,10 @@
                 "hardware_decode": {
                     "title": "\u786c\u4ef6\u89e3\u7801"
                 },
+                "initial_load_timeout_sec": {
+                    "title": "\u7f51\u7edc\u6587\u4ef6\u9996\u6b21\u52a0\u8f7d\u7b49\u5f85\u65f6\u95f4",
+                    "hint": "\u9002\u7528\u4e8e SMB / WebDAV\uff0c\u5355\u4f4d\u4e3a\u79d2\u3002\u589e\u5927\u53ef\u4ee5\u7ed9\u8f83\u6162\u7684\u7f51\u7edc\u66f4\u591a\u52a0\u8f7d\u65f6\u95f4\uff0c\u4f46\u4e0d\u4f1a\u52a0\u5feb\u7f51\u7edc\u8bfb\u53d6\u3002IPTV \u7ee7\u7eed\u4f7f\u7528\u56fa\u5b9a\u7684\u7b49\u5f85\u65f6\u9650\u3002"
+                },
                 "short_seek": {
                     "title": "\u77ed\u8ddd\u8df3\u8f6c\u6b65\u957f",
                     "hint": "\u77ed\u8ddd\u8df3\u8f6c\u65f6\u4f7f\u7528\u7684\u79d2\u6570\u3002"

@@ -334,6 +334,10 @@
                 "hardware_decode": {
                     "title": "Hardware decode"
                 },
+                "initial_load_timeout_sec": {
+                    "title": "Network file startup wait",
+                    "hint": "SMB / WebDAV only, in seconds. A longer wait gives slower networks more time to open a file, but does not increase network read speed. IPTV keeps its existing fixed timeout."
+                },
                 "short_seek": {
                     "title": "Short seek step",
                     "hint": "Seek step in seconds for short jump operations."

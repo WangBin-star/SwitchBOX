@@ -313,13 +313,14 @@ int read_button_long_press_threshold_ms_from_file(const std::filesystem::path& p
     return std::max(10, value);
 }
 
-const std::array<std::string_view, 22>& required_general_keys() {
-    static constexpr std::array<std::string_view, 22> keys = {
+const std::array<std::string_view, 23>& required_general_keys() {
+    static constexpr std::array<std::string_view, 23> keys = {
         "language",
         "playable_extensions",
         "sort_order",
         "exit_to_home_screen",
         "hardware_decode",
+        "initial_load_timeout_sec",
         "short_seek",
         "long_seek",
         "y_hold_speed_multiplier",
@@ -417,6 +418,9 @@ std::string general_key_value_from_config(const GeneralSettings& general, std::s
     if (key == "hardware_decode") {
         return general.hardware_decode ? "true" : "false";
     }
+    if (key == "initial_load_timeout_sec") {
+        return std::to_string(general.initial_load_timeout_sec);
+    }
     if (key == "short_seek") {
         return std::to_string(general.short_seek);
     }
@@ -491,6 +495,9 @@ std::vector<std::string> general_key_comment_lines(std::string_view key) {
             "; ----涓嬮潰鏄挱鏀惧櫒璁剧疆---- / Player settings",
             "; 鏄惁鍚敤纭欢瑙ｇ爜 / Whether hardware decoding is enabled",
         };
+    }
+    if (key == "initial_load_timeout_sec") {
+        return {"; SMB/WebDAV initial file-load timeout in seconds"};
     }
     if (key == "short_seek") {
         return {"; 鐭寜蹇繘/蹇€€绉掓暟 / Short seek step in seconds"};
@@ -804,6 +811,11 @@ void load_config_from_document(const IniDocument& document, AppConfig& config) {
     config.general.hardware_decode = parse_bool(
         get_value(document, "general", "hardware_decode"),
         config.general.hardware_decode);
+    config.general.initial_load_timeout_sec = std::max(
+        1,
+        parse_int(
+            get_value(document, "general", "initial_load_timeout_sec"),
+            config.general.initial_load_timeout_sec));
     config.general.short_seek = parse_int(
         get_value(document, "general", "short_seek"),
         config.general.short_seek);
@@ -1014,6 +1026,9 @@ bool write_config_file(const AppPaths& paths, const AppConfig& config) {
     output << "; ----涓嬮潰鏄挱鏀惧櫒璁剧疆---- / Player settings" << '\n';
     output << "; 鏄惁鍚敤纭欢瑙ｇ爜 / Whether hardware decoding is enabled" << '\n';
     output << "hardware_decode=" << (config.general.hardware_decode ? "true" : "false") << '\n';
+    output << '\n';
+    output << "; SMB/WebDAV initial file-load timeout in seconds" << '\n';
+    output << "initial_load_timeout_sec=" << config.general.initial_load_timeout_sec << '\n';
     output << '\n';
     output << "; 鐭寜蹇繘/蹇€€绉掓暟 / Short seek step in seconds" << '\n';
     output << "short_seek=" << config.general.short_seek << '\n';

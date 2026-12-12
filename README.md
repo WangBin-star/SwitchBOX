@@ -93,8 +93,8 @@ This section describes the main controls available in the current version, with 
   `+`: save current changes and return to Home.
 - `B` 退出设置；如果有未保存修改，会弹出“取消 / 确定”确认框，默认焦点在“取消”。  
   `B`: leave Settings; if there are unsaved changes, a `Cancel / Confirm` dialog appears with default focus on `Cancel`.
-- 基础设置中可直接控制语言、触控、播放器手势、硬件解码、退出时是否返回主屏幕等通用行为。  
-  General settings directly control language, touch input, player gestures, hardware decoding, whether app exit returns to Home, and other common behaviors.
+- 基础设置中可直接控制语言、触控、播放器手势和硬件解码；硬件解码项下方可调整 SMB / WebDAV 网络文件的首次加载等待时间，默认 30 秒。<br>
+  General settings directly control language, touch input, player gestures, and hardware decoding. The SMB / WebDAV initial file-load wait appears below hardware decoding and defaults to 30 seconds.
 - 在 `IPTV / SMB / WebDAV` 源列表中，`Y` 可快速切换当前源是否显示在主页。  
   In `IPTV / SMB / WebDAV` source lists, `Y` quickly toggles whether the current source is shown on Home.
 - 在 `IPTV / SMB / WebDAV` 源列表中，`X` 删除当前源，并弹出确认框。  

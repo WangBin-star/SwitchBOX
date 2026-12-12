@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -26,6 +27,8 @@
 #include <smb2/smb2.h>
 #include <switch.h>
 #endif
+
+#include "switchbox/core/switch_mpv_player.hpp"
 
 namespace switchbox::core {
 
@@ -239,9 +242,18 @@ public:
     bool mount(std::string& error_message) {
         error_message.clear();
 
+        const auto mount_started = std::chrono::steady_clock::now();
+        switchbox::core::switch_mpv_append_debug_log_note(
+            "smb_io mount_begin host=" + config_.host +
+            " share=" + config_.share_name +
+            " base_path=" + config_.base_relative_path +
+            " request_timeout_sec=10");
+
         std::unique_ptr<smb2_context, Smb2ContextDeleter> smb2(smb2_init_context());
         if (!smb2) {
             error_message = "Failed to initialize libsmb2 context.";
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "smb_io mount_failed stage=init error=" + error_message);
             return false;
         }
 
@@ -261,6 +273,11 @@ public:
             config_.username.empty() ? nullptr : config_.username.c_str());
         if (connect_result < 0) {
             error_message = smb2_get_error(smb2.get());
+            const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - mount_started).count();
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "smb_io mount_failed stage=connect elapsed_ms=" + std::to_string(elapsed_ms) +
+                " error=" + error_message);
             return false;
         }
 
@@ -274,12 +291,18 @@ public:
         const int add_result = AddDevice(&this->devoptab_);
         if (add_result < 0) {
             error_message = "Failed to register SMB playback device.";
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "smb_io mount_failed stage=register error=" + error_message);
             unmount();
             return false;
         }
 
         this->registered_ = true;
         this->cwd_ = "/";
+        const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - mount_started).count();
+        switchbox::core::switch_mpv_append_debug_log_note(
+            "smb_io mount_ok elapsed_ms=" + std::to_string(elapsed_ms));
         return true;
     }
 
@@ -305,6 +328,9 @@ private:
         smb2fh* handle = nullptr;
         smb2_stat_64 metadata {};
         off_t offset = 0;
+        std::string path;
+        std::chrono::steady_clock::time_point diagnostic_until {};
+        std::uint64_t read_sequence = 0;
     };
 
     struct DirectoryHandle {
@@ -372,20 +398,51 @@ private:
             return set_reent_error(reent, EISDIR);
         }
 
+        const auto open_started = std::chrono::steady_clock::now();
+        switchbox::core::switch_mpv_append_debug_log_note(
+            "smb_io open_begin path=" + smb_path);
         std::scoped_lock lock(self->session_mutex_);
         smb2fh* handle = smb2_open(self->smb2_.get(), smb_path.c_str(), O_RDONLY);
         if (handle == nullptr) {
+            const char* smb_error = smb2_get_error(self->smb2_.get());
+            const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - open_started).count();
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "smb_io open_failed path=" + smb_path +
+                " elapsed_ms=" + std::to_string(elapsed_ms) +
+                " error=" + (smb_error == nullptr ? "unknown" : smb_error));
             return set_reent_error(reent, EIO);
         }
 
         file->handle = handle;
+        const auto stat_started = std::chrono::steady_clock::now();
         if (smb2_stat(self->smb2_.get(), smb_path.c_str(), &file->metadata) < 0) {
+            const char* smb_error = smb2_get_error(self->smb2_.get());
+            const std::string error = smb_error == nullptr ? "unknown" : smb_error;
             smb2_close(self->smb2_.get(), handle);
             file->handle = nullptr;
+            const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - stat_started).count();
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "smb_io stat_failed path=" + smb_path +
+                " elapsed_ms=" + std::to_string(elapsed_ms) +
+                " error=" + error);
             return set_reent_error(reent, EIO);
         }
 
+        const auto open_elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            stat_started - open_started).count();
+        const auto stat_elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - stat_started).count();
+        file->path = smb_path;
         file->offset = 0;
+        file->read_sequence = 0;
+        file->diagnostic_until = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        switchbox::core::switch_mpv_append_debug_log_note(
+            "smb_io open_ok path=" + smb_path +
+            " size=" + std::to_string(file->metadata.smb2_size) +
+            " open_ms=" + std::to_string(open_elapsed_ms) +
+            " stat_ms=" + std::to_string(stat_elapsed_ms));
         return 0;
     }
 
@@ -414,18 +471,62 @@ private:
         }
 
         std::scoped_lock lock(self->session_mutex_);
+        const auto read_started = std::chrono::steady_clock::now();
+        const off_t read_offset = file->offset;
+        const std::uint64_t read_sequence = ++file->read_sequence;
+        const std::uint64_t file_size = static_cast<std::uint64_t>(
+            std::max<off_t>(0, static_cast<off_t>(file->metadata.smb2_size)));
+        constexpr std::uint64_t kSmbReadDiagnosticTailWindowBytes = 32ULL * 1024ULL * 1024ULL;
+        const std::uint64_t tail_window_start =
+            file_size > kSmbReadDiagnosticTailWindowBytes
+                ? file_size - kSmbReadDiagnosticTailWindowBytes
+                : 0;
+        const bool in_diagnostic_window = read_started <= file->diagnostic_until;
+        const bool near_file_tail = read_offset >= 0 &&
+            static_cast<std::uint64_t>(read_offset) >= tail_window_start;
+        const bool trace_read = in_diagnostic_window &&
+            (read_sequence <= 8 ||
+             (near_file_tail && read_sequence % 32 == 0) ||
+             len >= 512 * 1024);
+        if (trace_read) {
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "smb_io read_begin seq=" + std::to_string(read_sequence) +
+                " path=" + file->path +
+                " offset=" + std::to_string(read_offset) +
+                " requested=" + std::to_string(len));
+        }
+
         const auto result = smb2_pread(
             self->smb2_.get(),
             file->handle,
             reinterpret_cast<std::uint8_t*>(ptr),
             len,
             file->offset);
+        const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - read_started).count();
         if (result < 0) {
+            const char* smb_error = smb2_get_error(self->smb2_.get());
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "smb_io read_failed seq=" + std::to_string(read_sequence) +
+                " path=" + file->path +
+                " offset=" + std::to_string(read_offset) +
+                " requested=" + std::to_string(len) +
+                " elapsed_ms=" + std::to_string(elapsed_ms) +
+                " error=" + (smb_error == nullptr ? "unknown" : smb_error));
             set_reent_error(reent, EIO);
             return -1;
         }
 
         file->offset += static_cast<off_t>(result);
+        if (trace_read || elapsed_ms >= 500) {
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "smb_io read_done seq=" + std::to_string(read_sequence) +
+                " path=" + file->path +
+                " offset=" + std::to_string(read_offset) +
+                " requested=" + std::to_string(len) +
+                " returned=" + std::to_string(result) +
+                " elapsed_ms=" + std::to_string(elapsed_ms));
+        }
         return result;
     }
 
@@ -452,6 +553,7 @@ private:
                 return -1;
         }
 
+        const off_t old_offset = file->offset;
         const off_t next_offset = base_offset + pos;
         if (next_offset < 0) {
             set_reent_error(reent, EINVAL);
@@ -459,6 +561,25 @@ private:
         }
 
         file->offset = next_offset;
+        const auto now = std::chrono::steady_clock::now();
+        const std::uint64_t file_size = static_cast<std::uint64_t>(
+            std::max<off_t>(0, static_cast<off_t>(file->metadata.smb2_size)));
+        constexpr std::uint64_t kSmbSeekDiagnosticTailWindowBytes = 32ULL * 1024ULL * 1024ULL;
+        const std::uint64_t tail_window_start =
+            file_size > kSmbSeekDiagnosticTailWindowBytes
+                ? file_size - kSmbSeekDiagnosticTailWindowBytes
+                : 0;
+        const bool near_file_tail = static_cast<std::uint64_t>(next_offset) >= tail_window_start;
+        if (now <= file->diagnostic_until &&
+            (dir == SEEK_END || near_file_tail || next_offset < 1024 * 1024)) {
+            const char* origin = dir == SEEK_END ? "end" : (dir == SEEK_CUR ? "current" : "start");
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "smb_io seek path=" + file->path +
+                " origin=" + origin +
+                " from=" + std::to_string(old_offset) +
+                " to=" + std::to_string(next_offset) +
+                " file_size=" + std::to_string(file_size));
+        }
         return next_offset;
     }
 

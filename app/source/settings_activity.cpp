@@ -205,6 +205,7 @@ bool general_settings_equal(
            lhs.sort_order == rhs.sort_order &&
            lhs.exit_to_home_screen == rhs.exit_to_home_screen &&
            lhs.hardware_decode == rhs.hardware_decode &&
+           lhs.initial_load_timeout_sec == rhs.initial_load_timeout_sec &&
            lhs.short_seek == rhs.short_seek &&
            lhs.long_seek == rhs.long_seek &&
            lhs.y_hold_speed_multiplier == rhs.y_hold_speed_multiplier &&
@@ -1340,6 +1341,29 @@ void open_long_seek_editor(const std::shared_ptr<SettingsDraftState>& state) {
         0);
 }
 
+void open_initial_load_timeout_editor(const std::shared_ptr<SettingsDraftState>& state) {
+    brls::Application::getImeManager()->openForText(
+        [state](std::string text) {
+            try {
+                const int value = std::stoi(text);
+                if (value <= 0) {
+                    throw std::runtime_error("invalid");
+                }
+
+                state->draft_config.general.initial_load_timeout_sec = value;
+                sync_dirty_state(state);
+                rebuild_right_panel(state);
+            } catch (...) {
+                brls::Application::notify(tr("settings_page/general/validation/positive_integer"));
+            }
+        },
+        tr("settings_page/general/initial_load_timeout_sec/title"),
+        tr("settings_page/general/initial_load_timeout_sec/hint"),
+        kSettingsTextInputMaxLength,
+        std::to_string(state->draft_config.general.initial_load_timeout_sec),
+        0);
+}
+
 void open_y_hold_speed_multiplier_editor(const std::shared_ptr<SettingsDraftState>& state) {
     brls::Application::getImeManager()->openForText(
         [state](std::string text) {
@@ -1839,6 +1863,18 @@ void rebuild_general_panel(const std::shared_ptr<SettingsDraftState>& state) {
         [state](brls::View*) {
             request_focus_restore(state, "settings/general/hardware_decode");
             toggle_hardware_decode(state);
+            return true;
+        });
+
+    add_setting_cell(
+        "settings/general/initial_load_timeout_sec",
+        tr("settings_page/general/initial_load_timeout_sec/title"),
+        tr(
+            "settings_page/general/seconds_value",
+            std::to_string(general.initial_load_timeout_sec)),
+        [state](brls::View*) {
+            request_focus_restore(state, "settings/general/initial_load_timeout_sec");
+            open_initial_load_timeout_editor(state);
             return true;
         });
 

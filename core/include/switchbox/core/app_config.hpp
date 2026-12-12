@@ -21,6 +21,7 @@ struct GeneralSettings {
     std::string sort_order = "name_asc";
     bool exit_to_home_screen = true;
     bool hardware_decode = true;
+    int initial_load_timeout_sec = 30;
     int short_seek = 10;
     int long_seek = 60;
     float y_hold_speed_multiplier = 2.0f;

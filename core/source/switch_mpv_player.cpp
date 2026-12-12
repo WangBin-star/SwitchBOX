@@ -148,6 +148,12 @@ void reset_debug_log_session_locked(PlaybackDebugLogState& state) {
     output << "[t+0ms][#" << (++state.sequence) << "] [session] config_file="
            << switchbox::core::AppConfigStore::paths().config_file.string()
            << '\n';
+    output << "[t+0ms][#" << (++state.sequence) << "] [session] initial_load_timeout_sec="
+           << switchbox::core::AppConfigStore::current().general.initial_load_timeout_sec
+           << '\n';
+    output << "[t+0ms][#" << (++state.sequence) << "] [session] demux_cache_sec="
+           << switchbox::core::AppConfigStore::current().general.demux_cache_sec
+           << '\n';
     output.flush();
 }
 
@@ -187,7 +193,6 @@ std::string trim(std::string value) {
 
 constexpr const char* kEmbeddedSubtitleFontDirectory = "romfs:/font";
 constexpr const char* kEmbeddedSubtitleFontFamily = "Droid Sans Fallback";
-constexpr uint64_t kInitialLoadTimeoutMs = 15000;
 constexpr uint64_t kIptvInitialLoadTimeoutMs = 45000;
 constexpr const char* kMemoryTextProtocol = "switchboxmem";
 constexpr const char* kMemoryTextProtocolPrefix = "switchboxmem://";
@@ -957,7 +962,10 @@ uint64_t initial_load_timeout_ms_for_source(PlaybackSourceKind source_kind) {
         case PlaybackSourceKind::Smb:
         case PlaybackSourceKind::Unknown:
         default:
-            return kInitialLoadTimeoutMs;
+            return static_cast<uint64_t>(std::max(
+                       1,
+                       switchbox::core::AppConfigStore::current().general.initial_load_timeout_sec)) *
+                1000;
     }
 }
 
@@ -2746,7 +2754,9 @@ private:
         append_debug_log(
             "[open] source_tuning analyzeduration=" + analyzeduration +
             " probescore=" + probescore +
-            " source_kind=" + playback_source_kind_label(target.source_kind));
+            " source_kind=" + playback_source_kind_label(target.source_kind) +
+            " initial_load_timeout_ms=" +
+            std::to_string(initial_load_timeout_ms_for_source(target.source_kind)));
     }
 
     void apply_runtime_preferences() {
