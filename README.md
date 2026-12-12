@@ -176,6 +176,8 @@ This section describes the main controls available in the current version, with 
   `+`: open or close the bottom progress control panel.
 - 底部面板当前支持旋转、长短跳转、播放暂停、音轨、字幕、音量与传输速率显示。  
   The bottom panel currently supports rotation, long/short seek, play/pause, audio track, subtitle, volume, and transfer-speed display.
+- 字幕选择会同时包含视频内嵌字幕和视频同文件夹中的外部字幕。外部字幕文件名需要以视频主文件名开头，并用点号、下划线或短横线连接语言或版本后缀，例如 `movie.srt`、`movie.zh.srt`、`movie.en-US.ass`；其他视频的 `movie2.srt` 或不同主文件名字幕不会被加入。<br>
+  The subtitle selector includes embedded tracks and external subtitle files from the video's folder. External files must start with the video's base name and use a separator before a language or version suffix, for example `movie.srt`, `movie.zh.srt`, or `movie.en-US.ass`; files belonging to another video, such as `movie2.srt`, are excluded.
 
 触控操作 / Touch controls:
 

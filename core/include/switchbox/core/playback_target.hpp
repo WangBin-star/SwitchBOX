@@ -65,6 +65,9 @@ struct PlaybackTarget {
     bool locator_is_direct = false;
     std::optional<SmbLocator> smb_locator;
     std::optional<WebDavLocator> webdav_locator;
+    // Relative paths discovered next to the video and vetted by the subtitle
+    // filename matcher.  The mpv backend adds these after the video is loaded.
+    std::vector<std::string> external_subtitle_paths;
 };
 
 PlaybackTarget make_smb_playback_target(

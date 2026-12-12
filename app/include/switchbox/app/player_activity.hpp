@@ -81,6 +81,7 @@ private:
     void present_runtime_error_if_needed();
     void stop_playback_session_before_leave(bool persist_resume = true);
     void adjust_volume(int delta);
+    void poll_track_selector_state();
     bool seek_relative(double seconds);
     bool seek_absolute(double seconds);
     void refresh_track_selector_state();
@@ -153,6 +154,8 @@ private:
     std::string selected_subtitle_track_label;
     bool audio_track_selectable = false;
     bool subtitle_track_selectable = false;
+    std::chrono::steady_clock::time_point last_track_selector_poll_time =
+        std::chrono::steady_clock::time_point::min();
     bool runtime_initialized = false;
     brls::RepeatingTimer runtime_tick;
     std::chrono::steady_clock::time_point last_continuous_seek_time = std::chrono::steady_clock::time_point::min();

@@ -31,6 +31,7 @@
 #include "switchbox/core/playback_history.hpp"
 #include "switchbox/core/smb_browser.hpp"
 #include "switchbox/core/smb2_mount_fs.hpp"
+#include "switchbox/core/subtitle_utils.hpp"
 #include "switchbox/core/switch_mpv_player.hpp"
 #include "switchbox/core/webdav_browser.hpp"
 
@@ -178,6 +179,140 @@ bool ensure_smb_locator_on_target(switchbox::core::PlaybackTarget& target) {
 
     target.smb_locator = std::move(parsed_locator);
     return true;
+}
+
+void discover_external_subtitles(switchbox::core::PlaybackTarget& target) {
+    target.external_subtitle_paths.clear();
+
+    std::string video_path;
+    std::string directory_path;
+    switchbox::core::SmbSourceSettings smb_source;
+    switchbox::core::WebDavSourceSettings webdav_source;
+    bool is_smb = false;
+    bool is_webdav = false;
+
+    if (target.source_kind == switchbox::core::PlaybackSourceKind::Smb && target.smb_locator.has_value()) {
+        const auto& locator = target.smb_locator.value();
+        video_path = locator.relative_path;
+        directory_path = switchbox::core::smb_parent_relative_path(video_path);
+        smb_source.key = target.source_key.empty() ? "runtime" : target.source_key;
+        smb_source.title = target.source_label.empty() ? "SMB" : target.source_label;
+        smb_source.host = locator.host;
+        smb_source.share = locator.share;
+        smb_source.username = locator.username;
+        smb_source.password = locator.password;
+        is_smb = true;
+    } else if (target.source_kind == switchbox::core::PlaybackSourceKind::WebDav &&
+               target.webdav_locator.has_value()) {
+        const auto& locator = target.webdav_locator.value();
+        video_path = locator.relative_path;
+        directory_path = switchbox::core::webdav_parent_relative_path(video_path);
+        webdav_source.key = target.source_key.empty() ? "runtime" : target.source_key;
+        webdav_source.title = target.source_label.empty() ? "WebDAV" : target.source_label;
+        webdav_source.url = locator.url;
+        webdav_source.username = locator.username;
+        webdav_source.password = locator.password;
+        is_webdav = true;
+    } else {
+        return;
+    }
+
+    switchbox::core::GeneralSettings subtitle_browse_settings =
+        switchbox::core::AppConfigStore::current().general;
+    subtitle_browse_settings.playable_extensions =
+        switchbox::core::external_subtitle_extensions_csv();
+
+    std::vector<std::string> candidate_paths;
+    if (is_smb) {
+        const auto result = switchbox::core::browse_smb_directory(
+            smb_source,
+            subtitle_browse_settings,
+            directory_path);
+        if (!result.success) {
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "subtitle_discovery smb_failed=" + result.error_message);
+            return;
+        }
+
+        candidate_paths.reserve(result.entries.size());
+        for (const auto& entry : result.entries) {
+            if (!entry.is_directory &&
+                switchbox::core::subtitle_file_matches_video(video_path, entry.relative_path)) {
+                candidate_paths.push_back(entry.relative_path);
+            }
+        }
+    } else if (is_webdav) {
+        const auto result = switchbox::core::browse_webdav_directory(
+            webdav_source,
+            subtitle_browse_settings,
+            directory_path);
+        if (!result.success) {
+            switchbox::core::switch_mpv_append_debug_log_note(
+                "subtitle_discovery webdav_failed=" + result.error_message);
+            return;
+        }
+
+        candidate_paths.reserve(result.entries.size());
+        for (const auto& entry : result.entries) {
+            if (!entry.is_directory &&
+                switchbox::core::subtitle_file_matches_video(video_path, entry.relative_path)) {
+                candidate_paths.push_back(entry.relative_path);
+            }
+        }
+    }
+
+    std::vector<std::string> filtered_paths;
+    filtered_paths.reserve(candidate_paths.size());
+    for (const auto& candidate : candidate_paths) {
+        if (switchbox::core::subtitle_extension(candidate) == ".sub") {
+            const std::string candidate_stem = switchbox::core::subtitle_ascii_lower(
+                switchbox::core::subtitle_stem(switchbox::core::subtitle_file_name(candidate)));
+            const bool has_vobsub_index = std::any_of(
+                candidate_paths.begin(),
+                candidate_paths.end(),
+                [&candidate, &candidate_stem](const std::string& sibling) {
+                    return switchbox::core::subtitle_extension(sibling) == ".idx" &&
+                        switchbox::core::subtitle_ascii_lower(
+                            switchbox::core::subtitle_parent_path(sibling)) ==
+                            switchbox::core::subtitle_ascii_lower(
+                                switchbox::core::subtitle_parent_path(candidate)) &&
+                        switchbox::core::subtitle_ascii_lower(
+                            switchbox::core::subtitle_stem(switchbox::core::subtitle_file_name(sibling))) ==
+                            candidate_stem;
+                });
+            if (has_vobsub_index) {
+                continue;
+            }
+        }
+        filtered_paths.push_back(candidate);
+    }
+    candidate_paths = std::move(filtered_paths);
+
+    // WebDAV's virtual stream URI has no sibling path context, so an IDX file
+    // cannot reliably resolve its paired bitmap SUB resource through mpv.
+    if (is_webdav) {
+        candidate_paths.erase(
+            std::remove_if(
+                candidate_paths.begin(),
+                candidate_paths.end(),
+                [](const std::string& path) {
+                    return switchbox::core::subtitle_extension(path) == ".idx";
+                }),
+            candidate_paths.end());
+    }
+
+    std::sort(candidate_paths.begin(), candidate_paths.end(), [](const std::string& lhs, const std::string& rhs) {
+        const std::string lhs_name = switchbox::core::subtitle_ascii_lower(
+            switchbox::core::subtitle_file_name(lhs));
+        const std::string rhs_name = switchbox::core::subtitle_ascii_lower(
+            switchbox::core::subtitle_file_name(rhs));
+        return lhs_name < rhs_name;
+    });
+    candidate_paths.erase(std::unique(candidate_paths.begin(), candidate_paths.end()), candidate_paths.end());
+    target.external_subtitle_paths = std::move(candidate_paths);
+    switchbox::core::switch_mpv_append_debug_log_note(
+        "subtitle_discovery source=" + std::string(is_smb ? "smb" : "webdav") +
+        " count=" + std::to_string(target.external_subtitle_paths.size()));
 }
 
 bool direction_left_pressed(const brls::ControllerState& state) {
@@ -498,6 +633,11 @@ void PlayerActivity::begin_async_startup_for_target(const switchbox::core::Playb
             return;
         }
 
+        if (prepared_target.source_kind == switchbox::core::PlaybackSourceKind::Smb &&
+            !prepared_target.smb_locator.has_value()) {
+            (void)ensure_smb_locator_on_target(prepared_target);
+        }
+
         if (prepared_target.source_kind == switchbox::core::PlaybackSourceKind::Iptv &&
             !prepared_target.primary_locator.empty()) {
             const auto open_plan = switchbox::core::prepare_iptv_open_plan_for_playback(
@@ -521,6 +661,12 @@ void PlayerActivity::begin_async_startup_for_target(const switchbox::core::Playb
             prepared_target.http_header_fields = open_plan.effective_header_fields;
             prepared_target.iptv_open_plan = open_plan;
             prepared_target.locator_pre_resolved = true;
+        } else if (prepared_target.source_kind == switchbox::core::PlaybackSourceKind::Smb &&
+                   prepared_target.smb_locator.has_value()) {
+            // SMB playback is also prepared off the UI thread so directory
+            // enumeration does not block the player while looking for
+            // subtitles next to the selected video.
+            discover_external_subtitles(prepared_target);
         } else if (prepared_target.source_kind == switchbox::core::PlaybackSourceKind::WebDav &&
                    prepared_target.webdav_locator.has_value()) {
             {
@@ -562,6 +708,8 @@ void PlayerActivity::begin_async_startup_for_target(const switchbox::core::Playb
                 task->finished.store(true);
                 return;
             }
+
+            discover_external_subtitles(prepared_target);
         }
 
         {
@@ -730,6 +878,7 @@ void PlayerActivity::update_startup_loading_overlay_state() {
             this->startup_loading_progress = std::max(0.10f, std::clamp(prepare_progress.progress, 0.0f, 0.78f));
         }
     } else if ((this->target.source_kind == switchbox::core::PlaybackSourceKind::Iptv ||
+                this->target.source_kind == switchbox::core::PlaybackSourceKind::Smb ||
                 this->target.source_kind == switchbox::core::PlaybackSourceKind::WebDav) &&
                switchbox::core::switch_mpv_session_active() &&
                !switchbox::core::switch_mpv_has_rendered_video_frame()) {
@@ -828,6 +977,7 @@ void PlayerActivity::start_playback_with_target(const switchbox::core::PlaybackT
     }
 
     if (next_target.source_kind == switchbox::core::PlaybackSourceKind::Iptv ||
+        next_target.source_kind == switchbox::core::PlaybackSourceKind::Smb ||
         next_target.source_kind == switchbox::core::PlaybackSourceKind::WebDav) {
         begin_async_startup_for_target(next_target);
         return;
@@ -1168,6 +1318,42 @@ void PlayerActivity::refresh_track_selector_state() {
             this->subtitle_track_options.front().selected = true;
             this->selected_subtitle_track_label = this->subtitle_track_options.front().label;
         }
+    }
+}
+
+void PlayerActivity::poll_track_selector_state() {
+    const auto now = std::chrono::steady_clock::now();
+    if (this->last_track_selector_poll_time != std::chrono::steady_clock::time_point::min() &&
+        now < this->last_track_selector_poll_time + std::chrono::milliseconds(250)) {
+        return;
+    }
+
+    this->last_track_selector_poll_time = now;
+    const auto previous_audio_options = this->audio_track_options;
+    const auto previous_subtitle_options = this->subtitle_track_options;
+    const bool previous_audio_selectable = this->audio_track_selectable;
+    const bool previous_subtitle_selectable = this->subtitle_track_selectable;
+    const auto options_equal = [](
+                                  const std::vector<TrackSelectionState>& lhs,
+                                  const std::vector<TrackSelectionState>& rhs) {
+        if (lhs.size() != rhs.size()) {
+            return false;
+        }
+        for (size_t index = 0; index < lhs.size(); ++index) {
+            if (lhs[index].id != rhs[index].id || lhs[index].label != rhs[index].label ||
+                lhs[index].selected != rhs[index].selected) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    refresh_track_selector_state();
+    if (!options_equal(previous_audio_options, this->audio_track_options) ||
+        !options_equal(previous_subtitle_options, this->subtitle_track_options) ||
+        previous_audio_selectable != this->audio_track_selectable ||
+        previous_subtitle_selectable != this->subtitle_track_selectable) {
+        sync_overlay_to_surface();
     }
 }
 
@@ -1698,6 +1884,7 @@ bool PlayerActivity::execute_controls_action(int action_index) {
 void PlayerActivity::tick_runtime_controls() {
     poll_pending_startup_task();
     update_startup_loading_overlay_state();
+    poll_track_selector_state();
     present_startup_dialog_if_needed();
     update_playback_history_state();
     maybe_apply_resume_restore();

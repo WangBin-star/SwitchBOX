@@ -32,6 +32,7 @@
 #include "switchbox/core/app_config.hpp"
 #include "switchbox/core/build_info.hpp"
 #include "switchbox/core/smb2_mount_fs.hpp"
+#include "switchbox/core/subtitle_utils.hpp"
 #include "switchbox/core/webdav_browser.hpp"
 
 namespace switchbox::core {
@@ -454,7 +455,23 @@ std::string extract_webdav_stream_key(std::string_view uri) {
         return {};
     }
 
-    return std::string(uri.substr(std::char_traits<char>::length(kWebDavStreamProtocolPrefix)));
+    std::string key(uri.substr(std::char_traits<char>::length(kWebDavStreamProtocolPrefix)));
+    const size_t query_or_fragment = key.find_first_of("?#");
+    if (query_or_fragment != std::string::npos) {
+        key.resize(query_or_fragment);
+    }
+
+    // Keep the real file extension on the URI so mpv can select the proper
+    // demuxer for a WebDAV video or subtitle, while the registry continues to
+    // use the extension-less key.
+    const size_t separator = key.find_last_of('/');
+    const size_t extension_separator = key.find_last_of('.');
+    if (extension_separator != std::string::npos &&
+        (separator == std::string::npos || extension_separator > separator) &&
+        extension_separator + 1 < key.size()) {
+        key.resize(extension_separator);
+    }
+    return key;
 }
 
 bool webdav_stream_probe_size(WebDavStreamCookie* cookie) {
@@ -717,6 +734,8 @@ bool node_to_int(const mpv_node* node, int& output) {
 std::string build_track_label(const mpv_node_list* map, int id) {
     const std::string title = trim(node_to_string(node_map_find(map, "title")));
     const std::string lang = trim(node_to_string(node_map_find(map, "lang")));
+    const std::string external_filename = trim(
+        subtitle_file_name(node_to_string(node_map_find(map, "external-filename"))));
 
     if (!title.empty() && !lang.empty()) {
         return title + " (" + lang + ")";
@@ -726,6 +745,9 @@ std::string build_track_label(const mpv_node_list* map, int id) {
     }
     if (!lang.empty()) {
         return lang;
+    }
+    if (!external_filename.empty()) {
+        return external_filename;
     }
     return "Track " + std::to_string(id);
 }
@@ -1553,6 +1575,10 @@ public:
             this->last_audio_reapply_at_ms.store(0);
             this->open_requested_at_ms.store(0);
             this->active_source_kind = PlaybackSourceKind::Unknown;
+            this->active_smb_locator.reset();
+            this->active_webdav_locator.reset();
+            this->active_external_subtitle_paths.clear();
+            this->external_subtitles_loaded = false;
             this->needs_full_reset_before_next_open = false;
             append_debug_log(
                 "[open] deferred-stop cleanup complete idle=" + std::string(is_idle_active() ? "true" : "false"));
@@ -1642,6 +1668,17 @@ public:
         this->last_audio_reapply_at_ms.store(0);
         this->open_requested_at_ms.store(monotonic_milliseconds());
         this->active_source_kind = target.source_kind;
+        this->active_smb_locator = target.smb_locator;
+        this->active_webdav_locator = target.webdav_locator;
+        this->active_external_subtitle_paths = target.external_subtitle_paths;
+        this->external_subtitles_loaded = false;
+        if (this->active_source_kind == PlaybackSourceKind::Smb &&
+            !this->active_smb_locator.has_value()) {
+            PlaybackTarget::SmbLocator parsed_locator;
+            if (try_parse_smb_locator_from_uri(pick_locator(target), parsed_locator)) {
+                this->active_smb_locator = std::move(parsed_locator);
+            }
+        }
         if (target.source_kind == PlaybackSourceKind::Iptv && target.iptv_open_plan.has_value()) {
             this->active_iptv_stream_class = target.iptv_open_plan->stream_class;
             this->disable_auto_track_selection_for_current_file =
@@ -1670,6 +1707,13 @@ public:
 
         this->session_active.store(true);
         apply_runtime_preferences();
+        // Directory based sources use SwitchBOX's strict filename matcher and
+        // must not let mpv fuzzy-match another file. Keep mpv's normal behavior
+        // for IPTV streams, whose subtitles are part of the stream itself.
+        const bool has_browsable_video_directory =
+            target.source_kind == PlaybackSourceKind::Smb ||
+            target.source_kind == PlaybackSourceKind::WebDav;
+        set_property_string_relaxed("sub-auto", has_browsable_video_directory ? "no" : "fuzzy");
         apply_source_open_tuning(target);
         (void)apply_video_rotation_degrees(0, false);
 
@@ -1723,6 +1767,10 @@ public:
         this->disable_auto_track_selection_for_current_file = false;
         this->needs_full_reset_before_next_open = true;
         this->active_source_kind = PlaybackSourceKind::Unknown;
+        this->active_smb_locator.reset();
+        this->active_webdav_locator.reset();
+        this->active_external_subtitle_paths.clear();
+        this->external_subtitles_loaded = false;
         append_debug_log("[stop] deferred backend reset until next open");
     }
 
@@ -2025,6 +2073,61 @@ public:
         }
 
         return true;
+    }
+
+    void load_external_subtitles_for_current_file() {
+        if (this->handle == nullptr || this->external_subtitles_loaded) {
+            return;
+        }
+
+        this->external_subtitles_loaded = true;
+        for (const auto& relative_path : this->active_external_subtitle_paths) {
+            std::string locator;
+            if (this->active_source_kind == PlaybackSourceKind::Smb &&
+                this->active_smb_locator.has_value()) {
+                auto subtitle_locator = this->active_smb_locator.value();
+                subtitle_locator.relative_path = relative_path;
+                std::string mount_error;
+                if (!switchbox::core::switch_smb_mount_resolve_playback_path(
+                        subtitle_locator,
+                        locator,
+                        mount_error)) {
+                    append_debug_log(
+                        "[subtitle] SMB path failed path=" + relative_path +
+                        " error=" + mount_error);
+                    continue;
+                }
+            } else if (this->active_source_kind == PlaybackSourceKind::WebDav &&
+                       this->active_webdav_locator.has_value()) {
+                auto subtitle_locator = this->active_webdav_locator.value();
+                subtitle_locator.relative_path = relative_path;
+                locator = register_webdav_stream(subtitle_locator);
+            }
+
+            if (locator.empty()) {
+                continue;
+            }
+
+            const std::string title = subtitle_file_name(relative_path);
+            const char* command[] = {
+                "sub-add",
+                locator.c_str(),
+                "cached",
+                title.c_str(),
+                nullptr,
+            };
+            const int rc = mpv_command(this->handle, command);
+            if (rc < 0) {
+                append_debug_log(
+                    "[subtitle] sub-add failed path=" + relative_path +
+                    " error=" + mpv_error_string(rc));
+                continue;
+            }
+
+            append_debug_log(
+                "[subtitle] sub-add path=" + relative_path +
+                " locator=" + summarize_locator_for_debug_log(locator));
+        }
     }
 
     int find_selected_track_id(const std::vector<ParsedTrackInfo>& tracks, const char* type) {
@@ -2451,7 +2554,11 @@ public:
             registry.streams[key] = stream;
         }
 
-        const std::string stream_locator = std::string(kWebDavStreamProtocolPrefix) + key;
+        std::string stream_locator = std::string(kWebDavStreamProtocolPrefix) + key;
+        const std::string extension = subtitle_extension(locator.relative_path);
+        if (!extension.empty()) {
+            stream_locator += extension;
+        }
         append_debug_log(
             "[webdav_stream] registered locator=" + stream_locator +
             " path=" + locator.relative_path);
@@ -2853,6 +2960,10 @@ private:
         this->open_requested_at_ms.store(0);
         this->needs_full_reset_before_next_open = true;
         this->active_source_kind = PlaybackSourceKind::Unknown;
+        this->active_smb_locator.reset();
+        this->active_webdav_locator.reset();
+        this->active_external_subtitle_paths.clear();
+        this->external_subtitles_loaded = false;
 
         if (release_mount_after_stop && fully_stopped) {
             switchbox::core::switch_smb_mount_release();
@@ -2894,6 +3005,7 @@ private:
                     this->playback_restart_at_ms.store(0);
                     this->last_render_kick_at_ms.store(0);
                     this->last_audio_reapply_at_ms.store(0);
+                    load_external_subtitles_for_current_file();
                     request_render_update();
                     append_debug_log("[event] MPV_EVENT_FILE_LOADED");
                     if (this->disable_auto_track_selection_for_current_file) {
@@ -3229,6 +3341,10 @@ private:
     std::atomic<uint64_t> open_requested_at_ms = 0;
     bool needs_full_reset_before_next_open = false;
     PlaybackSourceKind active_source_kind = PlaybackSourceKind::Unknown;
+    std::optional<PlaybackTarget::SmbLocator> active_smb_locator;
+    std::optional<PlaybackTarget::WebDavLocator> active_webdav_locator;
+    std::vector<std::string> active_external_subtitle_paths;
+    bool external_subtitles_loaded = false;
     std::string last_error;
     DkDevice deko3d_device = nullptr;
     DkQueue deko3d_queue = nullptr;
