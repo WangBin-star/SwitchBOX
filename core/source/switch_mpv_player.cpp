@@ -1588,6 +1588,18 @@ public:
             }
             process_pending_events(0.0);
             this->suppress_stop_related_errors = false;
+
+            if (!is_idle_active()) {
+                error_message = "The previous playback session is still stopping. Please try opening the file again.";
+                this->last_error = error_message;
+                append_debug_log("[open] deferred-stop cleanup failed; SMB mount kept alive");
+                return false;
+            }
+
+            // The SMB devoptab can still be referenced by mpv until it reports
+            // idle. Release the mount only after stop completion so its file
+            // callbacks cannot target a destroyed MountedSmbDevice.
+            switchbox::core::switch_smb_mount_release();
             this->session_active.store(false);
             this->has_media = false;
             this->paused.store(false);
@@ -2692,7 +2704,7 @@ private:
         do {
             process_pending_events(0.05);
 
-            if ((!this->session_active.load() && !this->has_media) || is_idle_active()) {
+            if (is_idle_active()) {
                 this->session_active.store(false);
                 this->has_media = false;
                 this->paused.store(false);
@@ -2700,7 +2712,7 @@ private:
             }
         } while (std::chrono::steady_clock::now() < deadline);
 
-        return (!this->session_active.load() && !this->has_media) || is_idle_active();
+        return is_idle_active();
     }
 
     void maybe_fail_slow_initial_load() {

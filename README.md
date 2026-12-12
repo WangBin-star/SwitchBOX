@@ -12,8 +12,8 @@
   Basic settings now include a 30-second default initial-load wait for SMB / WebDAV files, helping slower networks and higher-resolution videos.
 - 播放器增加全局亮度调节：左摇杆上下或屏幕左半边上下滑动调整亮度，右摇杆上下或屏幕右半边上下滑动调整音量；亮度范围为 `-50` 到 `+50`，默认 `0`。<br>
   Added global player brightness control: use Left Stick up/down or vertical swipes on the left half for brightness, and Right Stick up/down or swipes on the right half for volume. Brightness ranges from `-50` to `+50`, with `0` as the default.
-- 修复长时间休眠后 SMB 播放连接失效的问题；返回主页并重新打开 SMB 卡片后会重新建立连接。<br>
-  Fixed stale SMB playback connections after long sleep; returning Home and reopening the SMB card establishes a fresh connection.
+- 修复长时间休眠后 SMB 播放连接失效的问题；重新播放前会先确认旧播放器会话已停止，再重建 SMB 挂载。<br>
+  Fixed stale SMB playback connections after long sleep; before reopening playback, SwitchBOX waits for the previous player session to stop, then remounts SMB.
 
 ## 1.3.1 更新 / Release Notes
 
@@ -118,8 +118,8 @@ This section describes the main controls available in the current version, with 
   `X`: delete the focused item with confirmation.
 - `Y` 直接返回主页。  
   `Y`: return directly to Home.
-- 从长时间休眠恢复后，如果 SMB 播放连接超时，返回主页并重新打开 SMB 卡片会清理旧播放连接，让下次播放重新连接。<br>
-  After a long sleep, if SMB playback times out, return Home and reopen the SMB card to clear the old playback connection and reconnect on the next playback.
+- 从长时间休眠恢复后，如果 SMB 播放连接超时，可返回主页并重新打开 SMB 卡片；再次播放时会等待旧播放器会话停止后再重建连接。<br>
+  After a long sleep, if SMB playback times out, return Home and reopen the SMB card. The next playback waits for the previous player session to stop before reconnecting.
 
 ### WebDAV 浏览页 / WebDAV Browser
 
@@ -150,6 +150,8 @@ This section describes the main controls available in the current version, with 
   `B` or `Y`: return to Home; once the playlist has loaded, a confirmation dialog appears with default focus on `Cancel`.
 
 ### 播放器 / Player
+
+![SwitchBOX 播放器按键操作图 / SwitchBOX Player Control Diagram](resources/img/player-controls.png)
 
 基础操作 / Basic controls:
 

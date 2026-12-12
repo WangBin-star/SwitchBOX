@@ -30,7 +30,6 @@
 #include "switchbox/app/smb_browser_activity.hpp"
 #include "switchbox/app/webdav_browser_activity.hpp"
 #include "switchbox/core/app_config.hpp"
-#include "switchbox/core/smb2_mount_fs.hpp"
 #include "switchbox/core/switch_mpv_player.hpp"
 
 namespace switchbox::app {
@@ -623,12 +622,7 @@ brls::View* HomeActivity::build_content() {
             .accent_color = nvgRGB(94, 204, 151),
             .action =
                 [source]() {
-                    // Reopening an SMB card is an explicit request to start a
-                    // fresh browsing/playback session. This also clears a
-                    // mount whose TCP session may have died during sleep.
-                    switchbox::core::switch_mpv_append_debug_log_note(
-                        "home smb_card release_playback_mount");
-                    switchbox::core::switch_smb_mount_release();
+                    switchbox::core::switch_mpv_append_debug_log_note("home smb_card open");
                     brls::Application::pushActivity(new SmbBrowserActivity(source));
                 },
         });
