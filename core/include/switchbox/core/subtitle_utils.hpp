@@ -98,6 +98,17 @@ inline bool is_external_subtitle_file(std::string_view path) {
     return std::find(extensions.begin(), extensions.end(), extension) != extensions.end();
 }
 
+inline bool subtitle_file_is_in_same_directory(
+    std::string_view video_path,
+    std::string_view subtitle_path) {
+    if (!is_external_subtitle_file(subtitle_path)) {
+        return false;
+    }
+
+    return subtitle_ascii_lower(subtitle_parent_path(video_path)) ==
+        subtitle_ascii_lower(subtitle_parent_path(subtitle_path));
+}
+
 inline bool subtitle_suffix_token_is_qualifier(std::string_view token) {
     if (token.empty()) {
         return false;
@@ -286,13 +297,7 @@ inline bool subtitle_variant_suffix_is_qualified(std::string_view suffix) {
 inline bool subtitle_file_matches_video(
     std::string_view video_path,
     std::string_view subtitle_path) {
-    if (!is_external_subtitle_file(subtitle_path)) {
-        return false;
-    }
-
-    const std::string video_parent = subtitle_ascii_lower(subtitle_parent_path(video_path));
-    const std::string subtitle_parent = subtitle_ascii_lower(subtitle_parent_path(subtitle_path));
-    if (video_parent != subtitle_parent) {
+    if (!subtitle_file_is_in_same_directory(video_path, subtitle_path)) {
         return false;
     }
 

@@ -43,6 +43,7 @@ constexpr int kPlayerVerticalRepeatIntervalMs = 90;
 constexpr int kPlayerControlsHorizontalRepeatIntervalMs = 90;
 constexpr int kResumePersistIntervalMs = 5000;
 constexpr int kResumeRestoreTimeoutMs = 15000;
+constexpr size_t kUnfilteredExternalSubtitleLimit = 3;
 std::string tr(const std::string& key) {
     return brls::getStr("switchbox/" + key);
 }
@@ -237,7 +238,7 @@ void discover_external_subtitles(switchbox::core::PlaybackTarget& target) {
         candidate_paths.reserve(result.entries.size());
         for (const auto& entry : result.entries) {
             if (!entry.is_directory &&
-                switchbox::core::subtitle_file_matches_video(video_path, entry.relative_path)) {
+                switchbox::core::subtitle_file_is_in_same_directory(video_path, entry.relative_path)) {
                 candidate_paths.push_back(entry.relative_path);
             }
         }
@@ -255,10 +256,42 @@ void discover_external_subtitles(switchbox::core::PlaybackTarget& target) {
         candidate_paths.reserve(result.entries.size());
         for (const auto& entry : result.entries) {
             if (!entry.is_directory &&
-                switchbox::core::subtitle_file_matches_video(video_path, entry.relative_path)) {
+                switchbox::core::subtitle_file_is_in_same_directory(video_path, entry.relative_path)) {
                 candidate_paths.push_back(entry.relative_path);
             }
         }
+    }
+
+    std::sort(candidate_paths.begin(), candidate_paths.end(), [](const std::string& lhs, const std::string& rhs) {
+        const std::string lhs_name = switchbox::core::subtitle_ascii_lower(
+            switchbox::core::subtitle_file_name(lhs));
+        const std::string rhs_name = switchbox::core::subtitle_ascii_lower(
+            switchbox::core::subtitle_file_name(rhs));
+        return lhs_name < rhs_name;
+    });
+    candidate_paths.erase(
+        std::unique(
+            candidate_paths.begin(),
+            candidate_paths.end(),
+            [](const std::string& lhs, const std::string& rhs) {
+                return switchbox::core::subtitle_ascii_lower(
+                           switchbox::core::subtitle_file_name(lhs)) ==
+                    switchbox::core::subtitle_ascii_lower(
+                           switchbox::core::subtitle_file_name(rhs));
+            }),
+        candidate_paths.end());
+
+    // A small subtitle set is usually unambiguous. Keep every supported file
+    // in that case; only apply filename matching when the directory is busy.
+    if (candidate_paths.size() > kUnfilteredExternalSubtitleLimit) {
+        candidate_paths.erase(
+            std::remove_if(
+                candidate_paths.begin(),
+                candidate_paths.end(),
+                [&video_path](const std::string& path) {
+                    return !switchbox::core::subtitle_file_matches_video(video_path, path);
+                }),
+            candidate_paths.end());
     }
 
     std::vector<std::string> filtered_paths;
@@ -301,14 +334,6 @@ void discover_external_subtitles(switchbox::core::PlaybackTarget& target) {
             candidate_paths.end());
     }
 
-    std::sort(candidate_paths.begin(), candidate_paths.end(), [](const std::string& lhs, const std::string& rhs) {
-        const std::string lhs_name = switchbox::core::subtitle_ascii_lower(
-            switchbox::core::subtitle_file_name(lhs));
-        const std::string rhs_name = switchbox::core::subtitle_ascii_lower(
-            switchbox::core::subtitle_file_name(rhs));
-        return lhs_name < rhs_name;
-    });
-    candidate_paths.erase(std::unique(candidate_paths.begin(), candidate_paths.end()), candidate_paths.end());
     target.external_subtitle_paths = std::move(candidate_paths);
     switchbox::core::switch_mpv_append_debug_log_note(
         "subtitle_discovery source=" + std::string(is_smb ? "smb" : "webdav") +
